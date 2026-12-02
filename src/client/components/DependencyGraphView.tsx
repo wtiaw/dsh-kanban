@@ -63,9 +63,9 @@ export function DependencyGraphView({
 
     const sortedDepths = Array.from(layers.keys()).sort((a, b) => a - b)
     const NODE_W = 236
-    const NODE_H = 92
+    const NODE_H = 104
     const COL_GAP = 72
-    const ROW_GAP = 14
+    const ROW_GAP = 16
     const TOP_PAD = 28
     const pos = new Map<string, { x: number; y: number; layer: number }>()
     let maxRows = 1
@@ -128,11 +128,15 @@ export function DependencyGraphView({
           <div className="kanban-dep-legend">
             <span className="kanban-dep-legend-item">
               <span className="kanban-dep-legend-dot" style={{ background: "#22c55e" }} />
-              {t("depLegendReadyDone")}
+              {t("depLegendReady")}
             </span>
             <span className="kanban-dep-legend-item">
               <span className="kanban-dep-legend-dot" style={{ background: "#f59e0b" }} />
               {t("depLegendBlocked")}
+            </span>
+            <span className="kanban-dep-legend-item">
+              <span className="kanban-dep-legend-dot" style={{ background: "#a855f7" }} />
+              {t("depLegendDone")}
             </span>
             <span className="kanban-dep-legend-item">
               <span className="kanban-dep-legend-dot" style={{ background: "#38bdf8" }} />
@@ -235,7 +239,7 @@ export function DependencyGraphView({
                 else cls += " is-dimmed"
               }
               const stateLabel = done
-                ? t("depStateDone")
+                ? `✓ ${t("depStateDone")}`
                 : unres.length > 0
                   ? t("depStateBlocked").replace("{count}", String(unres.length))
                   : t("depStateReady")
