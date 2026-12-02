@@ -36,10 +36,11 @@ note:        raw Markdown (<= 2000 chars) containing:
 
 ## Attribution: Sign as the Concrete Model
 
-The plugin records `actor: { kind, provider, model, reasoningEffort? }` on every activity and comment, and `createdByActor` on every card, taken from the calling agent's runtime (`exec.agent.model.current()`). The board UI shows that model name instead of a generic `Agent` label, so the human can tell which model moved or edited what.
+The plugin records `actor: { kind, provider, model, reasoningEffort? }` on every activity and comment, and `createdByActor` on every card, taken from the calling agent's runtime (`exec.agent.model.current()` for `kanban_*` tools, or the `actor` field on `POST /api/kanban`). The board UI shows that model name instead of a generic `Agent` or `你` label, so the human can tell which model moved or edited what.
 
 - Never write `我` / `I` / `Agent` as the author of board text. Sign with the exact model id you run as, for example `[gpt-6.1-sol]` or `[deepseek-v4]`.
 - Do not invent a model id. If your runtime does not expose one, use the agent name you were dispatched with and say it is the agent name.
+- When updating the board via an external helper CLI or `POST /api/kanban`, **always pass your concrete model identity** (`--model <exact-model-id>` on `dsh-kanban.cjs`, or `actor: { kind: "agent", model: "<exact-model-id>", provider?, reasoningEffort? }` in the `POST /api/kanban` JSON payload). Never let an AI write-back omit `actor` and fall back to `human` (`你`).
 - Old activities and comments written before this field existed keep the generic `你` / `Agent` label; leave them alone rather than rewriting history.
 
 ## Writing to the Board: Use Tool Interfaces, Never Edit `.dsh-kanban.json`
@@ -75,8 +76,8 @@ kanban_move_card(id=<cardId>, columnId=<Done or 待人工>)
 
 If your current session does not have DSH's built-in `kanban_*` tools injected:
 - Never directly edit `.dsh-kanban.json`.
-- Prefer handing board write-back to an agent that has `kanban_*` tools so activity logs accurately attribute changes to `Agent`.
-- If calling the Host HTTP API (`POST /api/kanban`) via a helper CLI is explicitly authorized by the user, note that the HTTP endpoint records activity source as `human`.
+- If a helper CLI (such as `dsh-kanban.cjs`) calling the Host HTTP API (`POST /api/kanban`) is explicitly authorized by the user, pass `--model <exact-model-id>` (and optional `--provider` / `--reasoning`) or include `actor: { kind: "agent", model: "<exact-model-id>" }` in the request body so activity and comment records display your concrete model name in blue rather than `你` (`human`).
+- If no authorized HTTP helper is available, hand board write-back to an agent that has `kanban_*` tools.
 
 ## Execution Loops & Hard Boundaries
 
@@ -99,3 +100,4 @@ Inner loop (high frequency, no planner):   tweak params -> build viewable artifa
 - Handing raw diffs or logs to humans instead of a runnable/viewable RC artifact
 - Letting AI approve `[human]` items when the human is away
 - Directly editing `.dsh-kanban.json` instead of calling `kanban_*` tools
+- Calling `dsh-kanban.cjs` / `POST /api/kanban` from an AI session without `actor` / `--model`, causing agent updates to appear as `你` (`human`)

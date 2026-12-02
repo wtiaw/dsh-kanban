@@ -175,8 +175,16 @@ var imageType = (bytes) => {
 function validActorRef(value) {
   if (!isObj(value) || value.kind !== "human" && value.kind !== "agent") return false;
   return [value.provider, value.model, value.reasoningEffort].every(
-    (part) => part == null || typeof part === "string" && part.length > 0 && part.length <= 120
+    (part) => part == null || typeof part === "string" && part.trim().length > 0 && part.length <= 120
   );
+}
+function normalizeActorRef(value) {
+  if (!validActorRef(value)) return null;
+  const out = { kind: value.kind };
+  if (typeof value.provider === "string") out.provider = value.provider.trim();
+  if (typeof value.model === "string") out.model = value.model.trim();
+  if (typeof value.reasoningEffort === "string") out.reasoningEffort = value.reasoningEffort.trim();
+  return out;
 }
 var isObj = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var strField = (v, fb) => typeof v === "string" && v ? v : fb;
@@ -1048,7 +1056,7 @@ function apply(ctx) {
       const target = await fs.resolve(source.path, { cwd: workspace.path });
       if (!fs.contains(root, target)) throw new Error("Image must be inside the current workspace");
       const data = await fs.readBytes(target, exec?.signal, limits.maxImageBytes);
-      return storeImage(workspace, args.id, data, imageType(data), "agent", session);
+      return storeImage(workspace, args.id, data, imageType(data), "agent", session, agentIdentity(exec));
     }
     if (source?.kind === "session_attachment") {
       const controller = ctx.get("sessionController");
@@ -1056,7 +1064,7 @@ function apply(ctx) {
       const stored = await controller.attachment({ sessionId: session.id, attachmentId: source.attachmentId });
       const image = stored.attachment;
       if (!validImageRef(image) || image.bytes > limits.maxImageBytes || !limits.mediaTypes.includes(image.mediaType)) throw new Error("Session image exceeds the supported type or size limits");
-      return dispatch(workspace, "_addImage", { id: args.id, image }, "agent", session);
+      return dispatch(workspace, "_addImage", { id: args.id, image }, "agent", session, agentIdentity(exec));
     }
     throw new Error("Expected a workspace_file or session_attachment image source");
   };
@@ -1165,7 +1173,15 @@ function apply(ctx) {
       const workspaceId = typeof args.workspaceId === "string" ? args.workspaceId : "";
       const workspace = workspaceId ? workspaceOfId(workspaceId) : void 0;
       if (!workspace) return sendJson(400, { error: "Unknown workspace: " + (workspaceId || "(missing)") });
-      const result = await dispatch(workspace, method, args, "human");
+      let httpSource = "human";
+      let httpIdentity = null;
+      if (body.actor !== void 0) {
+        const normalized = normalizeActorRef(body.actor);
+        if (!normalized) return sendJson(400, { error: "Invalid actor identity" });
+        httpSource = normalized.kind;
+        httpIdentity = normalized.kind === "agent" ? normalized : null;
+      }
+      const result = await dispatch(workspace, method, args, httpSource, void 0, httpIdentity);
       return sendJson(result.error ? 400 : 200, result);
     } catch (err) {
       const status = err instanceof SyntaxError ? 400 : 500;

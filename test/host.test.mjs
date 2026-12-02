@@ -1000,4 +1000,48 @@ describe("actor attribution", () => {
       expect(parsed.ok, JSON.stringify(actor)).toBe(false)
     }
   })
+
+  it("attributes HTTP /api/kanban mutations to a supplied agent actor and defaults omitted actor to human", async () => {
+    const host = imageHost()
+    const api = (body) => host.routes.get("/api/kanban").fetch(new Request("http://localhost/api/kanban", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }))
+
+    const agentRes = await api({
+      method: "addCard",
+      args: { workspaceId: host.workspace.id, title: "Via HTTP helper" },
+      actor: { kind: "agent", provider: "openai", model: "gpt-5.3-codex", reasoningEffort: "high" },
+    })
+    expect(agentRes.status).toBe(200)
+    const agentJson = await agentRes.json()
+    const agentCard = agentJson.board.cards.find((c) => c.id === agentJson.cardId)
+    expect(agentCard.createdBy).toBe("agent")
+    expect(agentCard.createdByActor).toEqual({ kind: "agent", provider: "openai", model: "gpt-5.3-codex", reasoningEffort: "high" })
+    expect(agentJson.board.activities.at(-1)).toMatchObject({
+      type: "card_created",
+      source: "agent",
+      actor: { kind: "agent", provider: "openai", model: "gpt-5.3-codex", reasoningEffort: "high" },
+    })
+
+    const commentRes = await api({
+      method: "addComment",
+      args: { workspaceId: host.workspace.id, id: agentJson.cardId, content: "Browser edit" },
+    })
+    expect(commentRes.status).toBe(200)
+    const commentJson = await commentRes.json()
+    expect(commentJson.board.cards[0].comments.at(-1)).toMatchObject({ source: "human", actor: { kind: "human" } })
+
+    for (const badActor of [{ kind: "robot" }, { kind: "agent", model: "   " }, "gpt-5.3-codex"]) {
+      const badRes = await api({
+        method: "addCard",
+        args: { workspaceId: host.workspace.id, title: "Bad actor" },
+        actor: badActor,
+      })
+      expect(badRes.status).toBe(400)
+    }
+
+    await host.dispose()
+  })
 })

@@ -44,7 +44,7 @@ pnpm install:skill
 ```
 
 - **Model-level Attribution**
-  - Every activity, comment and card creator records the calling model — `provider`, `model` and `reasoningEffort` read from the agent runtime via `agent.model.current()` — so an entry written by an Agent shows the concrete model (for example `deepseek-flash`) instead of a generic `Agent`, with provider and reasoning effort in the hover title.
+  - Every activity, comment and card creator records the calling model — `provider`, `model` and `reasoningEffort` read from the agent runtime via `agent.model.current()` (or supplied via `actor` on `POST /api/kanban` when using an authorized external helper CLI) — so an entry written by an Agent shows the concrete model (for example `deepseek-flash`) instead of a generic `Agent`, with provider and reasoning effort in the hover title.
   - Entries made by a person still show the localized "you", and records written before this change keep their original label, so no board migration is needed.
 
 ### Which guidance applies to which agent?
