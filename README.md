@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="README.zh.md">简体中文</a> · <strong>English</strong><br>
-  <a href="#enhancements-in-this-fork">Enhancements</a> · <a href="#get-started">Get started</a> · <a href="#kanban--work-you-lead">Kanban</a> · <a href="#workflow--work-ai-runs">Workflow</a> · <a href="#documentation">Documentation</a>
+  <a href="#enhancements-in-this-fork">Enhancements</a> · <a href="#which-guidance-applies-to-which-agent">Agent guidance & Skill</a> · <a href="#get-started">Get started</a> · <a href="#kanban--work-you-lead">Kanban</a> · <a href="#workflow--work-ai-runs">Workflow</a> · <a href="#documentation">Documentation</a>
 </p>
 
 One plugin, two ways to work. Use **Kanban** to organize tasks, track card dependencies, and decide what happens next. Use **Workflow** to give AI a repeatable sequence, follow its execution, and step in at review points.
@@ -41,6 +41,23 @@ Built on top of [`alpacachen/dsh-kanban`](https://github.com/alpacachen/dsh-kanb
 node scripts/install-skill.mjs
 # or via pnpm:
 pnpm install:skill
+```
+
+### Which guidance applies to which agent?
+
+| Where the agent runs | What it gets | How to use it |
+| --- | --- | --- |
+| DSH chat | The always-on `dsh-kanban:usage` rules | Loaded automatically when the plugin is enabled |
+| DSH chat for a planned dispatch | The full `/kanban-dispatch` protocol, including `[auto]`/`[human]` acceptance rules and an RC card | Enter `/kanban-dispatch <goal>` |
+| External ACP session | The same dispatch contract as a local Skill | Install [`SKILL.md`](skills/dispatching-kanban-cards/SKILL.md) into `~/.agents/skills/dispatching-kanban-cards/` |
+
+The bundled Skill is the playbook for breaking work into cards and handing it to execution agents. Every card records its `blockedBy` dependencies, file scope, per-item `[auto]` or `[human]` acceptance checks, runnable verification commands, and the evidence required before it moves to `Done`. Objective checks belong to the agent; visual quality, feel, and other subjective checks stay with a human review card. The Skill keeps board writes on the `kanban_*` tool interface so validation, migrations, and activity history remain intact.
+
+An external ACP session can use the Skill even when its context does not include DSH's internal prompt. Installing the file supplies the operating rules; the DSH host or an explicitly authorized helper still performs board updates. Use `--check` to verify the installed copy later, or `--target <dir>` to install it into another agent skill directory:
+
+```sh
+node scripts/install-skill.mjs --check
+node scripts/install-skill.mjs --target <agent-skills-dir>
 ```
 
 ## Get started

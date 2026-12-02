@@ -8,7 +8,7 @@
 
 <p align="center">
   <strong>简体中文</strong> · <a href="README.md">English</a><br>
-  <a href="#本增强版新增特性">增强特性</a> · <a href="#开始使用">开始使用</a> · <a href="#kanban面向人的看板">Kanban</a> · <a href="#workflow面向-ai-的工作流">Workflow</a> · <a href="#文档导航">文档</a>
+  <a href="#本增强版新增特性">增强特性</a> · <a href="#内置引导与配套-skill-怎么分工">Agent 引导与 Skill</a> · <a href="#开始使用">开始使用</a> · <a href="#kanban面向人的看板">Kanban</a> · <a href="#workflow面向-ai-的工作流">Workflow</a> · <a href="#文档导航">文档</a>
 </p>
 
 一个插件，两种工作方式。用 **Kanban** 安排任务、追踪卡片依赖、掌握进度并决定下一步；用 **Workflow** 把可重复的步骤交给 AI，查看执行过程，在需要判断的地方参与审核。
@@ -41,6 +41,23 @@
 node scripts/install-skill.mjs
 # 或使用 pnpm：
 pnpm install:skill
+```
+
+### 内置引导与配套 Skill 怎么分工？
+
+| Agent 运行位置 | 获得的引导 | 使用方式 |
+| --- | --- | --- |
+| DSH 对话 | 常驻的 `dsh-kanban:usage` 看板守则 | 启用插件后自动加载 |
+| DSH 对话中的计划派发 | 完整的 `/kanban-dispatch` 协议，包括 `[auto]`/`[human]` 验收规则与 RC 验收卡 | 输入 `/kanban-dispatch <目标>` |
+| 外部 ACP 会话 | 同一套投卡与验收契约，以本地 Skill 形式提供 | 将 [`SKILL.md`](skills/dispatching-kanban-cards/SKILL.md) 安装到 `~/.agents/skills/dispatching-kanban-cards/` |
+
+配套 Skill 是“如何拆卡、派发、验收”的操作手册。每张卡都要记录 `blockedBy` 依赖、文件范围、逐项标注的 `[auto]` 或 `[human]` 验收条件、可执行的验证命令，以及进入「Done」前必须留下的证据。客观结果由 Agent 执行并记录，视觉质量、手感等主观结果交给人工验收；所有看板写入都通过 `kanban_*` 工具完成，保留校验、迁移和活动记录。
+
+外部 ACP 会话即使没有 DSH 内置的系统提示，也可以靠这个 Skill 遵循同样的流程。安装 Skill 提供操作规则，真正的看板更新仍由带有 `kanban_*` 工具的 DSH Host 或经过明确授权的辅助程序完成。之后可以用 `--check` 校验安装副本，也可以用 `--target <目录>` 安装到其他 Agent 的 Skill 目录：
+
+```sh
+node scripts/install-skill.mjs --check
+node scripts/install-skill.mjs --target <agent-skills-dir>
 ```
 
 ## 开始使用
