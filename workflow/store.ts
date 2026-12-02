@@ -9,7 +9,10 @@ import { nextScheduleTime, type DueWorkflowSchedule, type ScheduledOccurrence, t
 
 const APPLICATION_ID = 0x44535746 // DSWF; never adopt another application's DB.
 const SCHEMA_VERSION = 2
-const SCHEMA_V1 = readFileSync(new URL('../docs/workflow-model.schema.sql', import.meta.url), 'utf8')
+// Normalize line endings so the stored schema signature does not depend on the
+// checkout's core.autocrlf: a CRLF worktree would otherwise create a DB whose
+// sqlite_schema text never matches a DB created from an LF copy (or vice versa).
+const SCHEMA_V1 = readFileSync(new URL('../docs/workflow-model.schema.sql', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
 const SCHEDULE_SCHEMA = `CREATE TABLE wf_schedules (
   id TEXT PRIMARY KEY NOT NULL REFERENCES wf_workflows(id),
   revision INTEGER NOT NULL CHECK(revision >= 1),
@@ -125,7 +128,11 @@ function inheritStageModels(definition, selection, previous: WorkflowStage[] = [
 }
 
 function schemaSignature(db) {
-  return json(db.prepare("SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name").all().map(row => ({ ...row })))
+  // sqlite_schema stores the CREATE statement verbatim, including its line endings.
+  // Compare on normalized newlines so a DB created from a CRLF copy (Windows checkout)
+  // is recognized as the same schema as one created from an LF copy, and vice versa.
+  const rows = db.prepare("SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name").all()
+  return json(rows.map(row => ({ ...row, sql: typeof row.sql === 'string' ? row.sql.replace(/\r\n/g, '\n') : row.sql })))
 }
 function expectedSignature(schema) {
   const db = new DatabaseSync(':memory:')

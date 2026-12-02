@@ -222,7 +222,7 @@ function createWorkflowScheduler({ store, createTask, onError = () => {
 // workflow/store.ts
 var APPLICATION_ID = 1146312518;
 var SCHEMA_VERSION = 2;
-var SCHEMA_V1 = readFileSync(new URL("../docs/workflow-model.schema.sql", import.meta.url), "utf8");
+var SCHEMA_V1 = readFileSync(new URL("../docs/workflow-model.schema.sql", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 var SCHEDULE_SCHEMA = `CREATE TABLE wf_schedules (
   id TEXT PRIMARY KEY NOT NULL REFERENCES wf_workflows(id),
   revision INTEGER NOT NULL CHECK(revision >= 1),
@@ -357,7 +357,8 @@ function inheritStageModels(definition, selection, previous = []) {
   }) });
 }
 function schemaSignature(db) {
-  return json(db.prepare("SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name").all().map((row) => ({ ...row })));
+  const rows = db.prepare("SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name").all();
+  return json(rows.map((row) => ({ ...row, sql: typeof row.sql === "string" ? row.sql.replace(/\r\n/g, "\n") : row.sql })));
 }
 function expectedSignature(schema) {
   const db = new DatabaseSync(":memory:");
