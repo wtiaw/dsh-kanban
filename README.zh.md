@@ -43,6 +43,10 @@ node scripts/install-skill.mjs
 pnpm install:skill
 ```
 
+- **按模型署名**
+  - 每条活动、评论和创建者都会记录调用它的模型（`provider`、`model`、`reasoningEffort`，取自 agent 运行时的 `agent.model.current()`），所以 Agent 写入的记录显示具体模型名（例如 `deepseek-flash`）而不是笼统的「Agent」，悬停还能看到 provider 与推理档位。
+  - 人操作的记录仍显示本地化的「你」；本次改动之前写入的历史记录保留原有标签，不需要迁移看板。
+
 ### 内置引导与配套 Skill 怎么分工？
 
 | Agent 运行位置 | 获得的引导 | 使用方式 |
@@ -62,7 +66,7 @@ node scripts/install-skill.mjs --target <agent-skills-dir>
 
 ## 开始使用
 
-**1.14.0** 需要 **DSH 0.2.2-rc.5**，支持桌面端与 Web。使用 Workflow 前，先在 DSH 中配置可用模型。
+**1.15.0** 需要 **DSH 0.2.2-rc.5**，支持桌面端与 Web。使用 Workflow 前，先在 DSH 中配置可用模型。
 
 > 注意：本插件与上游 `@alpacachen/dsh-kanban` 使用相同的看板与工作流工具/槽位名，启用 `@wtiaw/dsh-kanban` 前请先停用或移除原版 `@alpacachen/dsh-kanban`。
 

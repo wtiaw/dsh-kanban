@@ -15,6 +15,7 @@ export const KANBAN_USAGE_SECTION = [
   '- Call `kanban_get` before creating cards to inspect existing lists, labels, and cards. `kanban_get` omits `note`; always call `kanban_get_card` before editing an existing card because `kanban_update_card.note` replaces the whole description.',
   '- `note` is raw Markdown (max 2000 chars including syntax and newlines). Express task prerequisites in `note` with ``blockedBy `k12`, `k14` `` — the UI parses this automatically to render card badges, chain highlighting, and the interactive Dependency Graph.',
   '- Attach verification screenshots via `kanban_add_image` with `source: { kind: "workspace_file", path: "..." }` (never base64 or URLs).',
+  '- The board attributes every activity, comment, and card creator to the calling agent model (`provider` / `model`). Never sign board text as "我" / "Agent"; when you name yourself in a note or handoff, use the exact model id from your host (for example `gpt-6.1-sol`).',
   '- For multi-agent batch card planning with objective `[auto]` vs. subjective `[human]` verification splits and RC acceptance packaging, follow the `/kanban-dispatch` protocol when the user invokes `/kanban-dispatch` or explicitly requests that workflow.',
 ].join('\n')
 

@@ -1,4 +1,4 @@
-import { describeActivity, formatTime } from "@/lib/activity"
+import { describeActivity, formatTime, actorModel, actorTitle } from "@/lib/activity"
 import { useT } from "@/lib/i18n"
 import type { Activity } from "@/lib/types"
 
@@ -21,7 +21,7 @@ export function CardActivity({ activities }: CardActivityProps) {
     <ol className="kanban-activity-list">
       {items.map((activity) => {
         const isAgent = activity.source === "agent"
-        const actor = isAgent ? t("actorAgent") : t("actorHuman")
+        const actor = actorModel(activity.actor) || (isAgent ? t("actorAgent") : t("actorHuman"))
         return (
           <li key={activity.id} className="kanban-activity-item">
             <span
@@ -29,7 +29,10 @@ export function CardActivity({ activities }: CardActivityProps) {
               aria-hidden="true"
             />
             <p className="kanban-activity-description">
-              <span className={`kanban-activity-actor ${isAgent ? "is-agent" : "is-human"}`}>
+              <span
+                className={`kanban-activity-actor ${isAgent ? "is-agent" : "is-human"}`}
+                title={actorTitle(activity.actor)}
+              >
                 {actor}
               </span>{" "}
               {describeActivity(activity, t)}

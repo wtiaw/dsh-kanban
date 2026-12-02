@@ -86,6 +86,14 @@ const imageType = (bytes) => {
   throw new Error('Only PNG, JPEG and WebP images are supported')
 }
 
+/** True when the value is a well formed actor identity object, false otherwise. */
+function validActorRef(value) {
+  if (!isObj(value) || (value.kind !== 'human' && value.kind !== 'agent')) return false
+  return [value.provider, value.model, value.reasoningEffort].every(
+    (part) => part == null || (typeof part === 'string' && part.length > 0 && part.length <= 120),
+  )
+}
+
 const isObj = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
 const strField = (v, fb) => (typeof v === 'string' && v ? v : fb)
 const normColor = (v) => (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v) ? v.toLowerCase() : '#94a3b8')
@@ -275,9 +283,14 @@ export function validateBoard(data) {
       if (c.completedAt !== null && (typeof c.completedAt !== 'string' || !Number.isFinite(Date.parse(c.completedAt)) || new Date(c.completedAt).toISOString() !== c.completedAt)) errors.push('card has invalid completion time: ' + c.id)
       if (c.completedAt !== null && c.columnId !== data.completedColumnId) errors.push('incomplete card has a completion time: ' + c.id)
       if (c.priority != null && !['high', 'medium', 'low'].includes(c.priority)) errors.push('card has invalid priority: ' + c.id)
+      if (c.createdByActor != null && !validActorRef(c.createdByActor)) errors.push('card has an invalid creator identity: ' + c.id)
       for (const comment of c.comments) {
         if (!isObj(comment) || typeof comment.id !== 'string' || !comment.id || typeof comment.content !== 'string' || !comment.content.trim() || comment.content.length > 2000 || !['human', 'agent'].includes(comment.source) || typeof comment.createdAt !== 'string' || !comment.createdAt) {
           errors.push('card comments contain an invalid entry: ' + c.id)
+          break
+        }
+        if (comment.actor != null && !validActorRef(comment.actor)) {
+          errors.push('card comments contain an invalid actor identity: ' + c.id)
           break
         }
         if (commentIds.has(comment.id)) {
@@ -294,6 +307,10 @@ export function validateBoard(data) {
     for (const a of data.activities) {
       if (!isObj(a) || typeof a.id !== 'string' || !a.id || typeof a.ts !== 'string' || typeof a.type !== 'string' || !['human', 'agent'].includes(a.source)) {
         errors.push('activities contain an invalid entry')
+        break
+      }
+      if (a.actor != null && !validActorRef(a.actor)) {
+        errors.push('activities contain an invalid actor identity')
         break
       }
     }
@@ -640,6 +657,7 @@ export function apply(ctx) {
     labels: b.labels.map((l) => ({ name: l.name, color: l.color })),
     cards: b.cards.map((c) => ({
       id: c.id,
+      ...(isObj(c.createdByActor) ? { createdByActor: c.createdByActor } : {}),
       columnId: c.columnId,
       title: c.title,
       note: c.note ?? '',
@@ -655,6 +673,7 @@ export function apply(ctx) {
             id: comment.id,
             content: comment.content,
             source: comment.source,
+            ...(isObj(comment.actor) ? { actor: comment.actor } : {}),
             createdAt: comment.createdAt,
           }))
         : [],
@@ -683,11 +702,12 @@ export function apply(ctx) {
   })
 
   // Append a read-only activity event, persisted with the board.
-  const record = (board, ev) => {
+  const record = (board, ev, actorRef) => {
     if (!Array.isArray(board.activities)) board.activities = []
     board.activities.push({
       id: nextId('e'),
       ts: new Date().toISOString(),
+      ...(ev && ev.actor == null && actorRef ? { actor: actorRef } : {}),
       ...ev,
     })
     if (board.activities.length > ACTIVITY_LIMIT) {
@@ -697,10 +717,12 @@ export function apply(ctx) {
 
   // ---- Core operations shared by agent tools and browser HTTP ----
   const READ_METHODS = new Set(['get', 'getCard', '_getImage'])
-  const dispatchUnlocked = async (workspace, method, args, source, session) => {
+  const dispatchUnlocked = async (workspace, method, args, source, session, identity) => {
     const board = await boardOf(workspace, session)
     const a = args || {}
     const actor = source === 'agent' ? 'agent' : 'human'
+    const actorRef = actor === 'agent' ? (isObj(identity) ? identity : { kind: 'agent' }) : { kind: 'human' }
+    const rec = (ev) => record(board, ev, actorRef)
     const persisted = () => persistedFlag(workspace)
     const result = (extra) => ({ board: cloneBoard(board), persisted: persisted(), imageLimits: imageLimits(), warnings: takeWarnings(board), ...extra })
     if (!READ_METHODS.has(method) && board.readOnlyReason) {
@@ -729,7 +751,7 @@ export function apply(ctx) {
         if (card.images.some((image) => image.attachmentId === a.image.attachmentId)) return result({ message: 'Image already added' })
         if (card.images.length >= MAX_CARD_IMAGES) return result({ error: 'A card can contain at most ' + MAX_CARD_IMAGES + ' images' })
         card.images.push(imageRef(a.image))
-        record(board, { cardId: card.id, type: 'card_image_added', source: actor })
+        rec({ cardId: card.id, type: 'card_image_added', source: actor })
         if (!await save(workspace, session)) throw new Error('Image association could not be persisted')
         return result({ message: 'Image added' })
       }
@@ -742,7 +764,7 @@ export function apply(ctx) {
         if (index < 0) return result({ error: 'Image not found on this card' })
         card.images.splice(index, 1)
         // DSH objects may be shared by other cards and conversations.
-        record(board, { cardId: card.id, type: 'card_image_removed', source: actor })
+        rec({ cardId: card.id, type: 'card_image_removed', source: actor })
         if (!await save(workspace, session)) throw new Error('Image removal could not be persisted')
         return result({ message: 'Image removed' })
       }
@@ -769,13 +791,14 @@ export function apply(ctx) {
           dueDate: a.dueDate || null,
           createdAt: new Date().toISOString(),
           createdBy: actor,
+          createdByActor: actorRef,
           comments: [],
           images: [],
           completedAt: null as string | null,
         }
         card.completedAt = col.id === board.completedColumnId ? card.createdAt : null
         board.cards.push(card)
-        record(board, {
+        rec({
           cardId: card.id,
           type: 'card_created',
           source: actor,
@@ -817,19 +840,19 @@ export function apply(ctx) {
             dueDate: card.dueDate,
           }
           if (after.title !== before.title) {
-            record(board, { cardId: card.id, type: 'card_title_changed', source: actor, field: 'title', from: before.title, to: after.title })
+            rec({ cardId: card.id, type: 'card_title_changed', source: actor, field: 'title', from: before.title, to: after.title })
           }
           if (after.note !== before.note) {
-            record(board, { cardId: card.id, type: 'card_note_changed', source: actor, field: 'note' })
+            rec({ cardId: card.id, type: 'card_note_changed', source: actor, field: 'note' })
           }
           if (after.label !== before.label) {
-            record(board, { cardId: card.id, type: 'card_label_changed', source: actor, field: 'label', from: before.label, to: after.label })
+            rec({ cardId: card.id, type: 'card_label_changed', source: actor, field: 'label', from: before.label, to: after.label })
           }
           if (after.dueDate !== before.dueDate) {
-            record(board, { cardId: card.id, type: 'card_due_date_changed', source: actor, field: 'dueDate', from: before.dueDate, to: after.dueDate })
+            rec({ cardId: card.id, type: 'card_due_date_changed', source: actor, field: 'dueDate', from: before.dueDate, to: after.dueDate })
           }
           if (after.priority !== before.priority) {
-            record(board, { cardId: card.id, type: 'card_priority_changed', source: actor, field: 'priority', from: before.priority, to: after.priority })
+            rec({ cardId: card.id, type: 'card_priority_changed', source: actor, field: 'priority', from: before.priority, to: after.priority })
           }
           await save(workspace, session)
         }
@@ -848,10 +871,11 @@ export function apply(ctx) {
           id: nextId('m'),
           content,
           source: actor,
+          actor: actorRef,
           createdAt: new Date().toISOString(),
         }
         card.comments.push(comment)
-        record(board, { cardId: card.id, type: 'card_comment_added', source: actor, meta: { title: card.title } })
+        rec({ cardId: card.id, type: 'card_comment_added', source: actor, meta: { title: card.title } })
         await save(workspace, session)
         return result({ message: 'Comment added' })
       }
@@ -861,7 +885,7 @@ export function apply(ctx) {
         const card = findCard(board, id)
         if (!card) return result({ error: 'Card not found: ' + id })
         board.cards = board.cards.filter((c) => c.id !== id)
-        record(board, { cardId: id, type: 'card_deleted', source: actor, meta: { title: card.title } })
+        rec({ cardId: id, type: 'card_deleted', source: actor, meta: { title: card.title } })
         await save(workspace, session)
         return result({ message: 'Card deleted' })
       }
@@ -884,7 +908,7 @@ export function apply(ctx) {
         if (anchor) board.cards.splice(board.cards.indexOf(anchor), 0, card)
         else board.cards.push(card)
         if (changedColumn) {
-          record(board, { cardId: card.id, type: 'card_moved', source: actor, field: 'columnId', from: fromTitle, to: target.title, meta: { title: card.title } })
+          rec({ cardId: card.id, type: 'card_moved', source: actor, field: 'columnId', from: fromTitle, to: target.title, meta: { title: card.title } })
         }
         await save(workspace, session)
         return result({ message: 'Moved to "' + target.title + '"' })
@@ -893,7 +917,7 @@ export function apply(ctx) {
       case 'addColumn': {
         const title = clampText(a.title, COLUMN_TITLE_LIMIT, 'List title', board) || 'New list'
         board.columns.push({ id: nextId('c'), title })
-        record(board, { cardId: null, type: 'column_added', source: actor, meta: { column: title } })
+        rec({ cardId: null, type: 'column_added', source: actor, meta: { column: title } })
         await save(workspace, session)
         return result({ message: 'List added: "' + title + '"' })
       }
@@ -904,7 +928,7 @@ export function apply(ctx) {
           const before = col.title
           col.title = clampText(a.title, COLUMN_TITLE_LIMIT, 'List title', board) || col.title
           if (col.title !== before) {
-            record(board, { cardId: null, type: 'column_renamed', source: actor, field: 'title', from: before, to: col.title, meta: { column: col.title } })
+            rec({ cardId: null, type: 'column_renamed', source: actor, field: 'title', from: before, to: col.title, meta: { column: col.title } })
           }
           await save(workspace, session)
         }
@@ -918,7 +942,7 @@ export function apply(ctx) {
           board.completedColumnId = a.columnId
           // Changing the definition of done does not establish when existing cards finished.
           for (const card of board.cards) card.completedAt = null
-          record(board, { cardId: null, type: 'board_completed_column_changed', source: actor, field: 'completedColumnId', from: previousId, to: a.columnId, meta: { fromColumn: findColumn(board, previousId)?.title ?? null, toColumn: findColumn(board, a.columnId)?.title ?? null } })
+          rec({ cardId: null, type: 'board_completed_column_changed', source: actor, field: 'completedColumnId', from: previousId, to: a.columnId, meta: { fromColumn: findColumn(board, previousId)?.title ?? null, toColumn: findColumn(board, a.columnId)?.title ?? null } })
           await save(workspace, session)
         }
         return result({ message: a.columnId === null ? 'Completion column cleared' : 'Completion column updated' })
@@ -933,17 +957,17 @@ export function apply(ctx) {
         board.columns.splice(idx, 1)
         if (board.completedColumnId === id) {
           board.completedColumnId = null
-          record(board, { cardId: null, type: 'board_completed_column_changed', source: actor, field: 'completedColumnId', from: id, to: null, meta: { fromColumn: deleted.title, toColumn: null } })
+          rec({ cardId: null, type: 'board_completed_column_changed', source: actor, field: 'completedColumnId', from: id, to: null, meta: { fromColumn: deleted.title, toColumn: null } })
         }
         const fallback = board.columns[0].id
         for (const card of board.cards) {
           if (card.columnId === id) {
             card.columnId = fallback
             card.completedAt = fallback === board.completedColumnId ? new Date().toISOString() : null
-            record(board, { cardId: card.id, type: 'card_moved', source: actor, field: 'columnId', from: deleted.title, to: board.columns[0].title, meta: { title: card.title } })
+            rec({ cardId: card.id, type: 'card_moved', source: actor, field: 'columnId', from: deleted.title, to: board.columns[0].title, meta: { title: card.title } })
           }
         }
-        record(board, { cardId: null, type: 'column_deleted', source: actor, meta: { column: deleted.title } })
+        rec({ cardId: null, type: 'column_deleted', source: actor, meta: { column: deleted.title } })
         await save(workspace, session)
         return result({ message: 'List deleted, cards moved to "' + board.columns[0].title + '"' })
       }
@@ -966,7 +990,7 @@ export function apply(ctx) {
         if (!name) return result({ error: 'Label name required' })
         if (findLabel(board, name)) return result({ error: 'Label already exists' })
         board.labels.push({ name, color: normColor(a.color) || '#94a3b8' })
-        record(board, { cardId: null, type: 'label_added', source: actor, meta: { label: name } })
+        rec({ cardId: null, type: 'label_added', source: actor, meta: { label: name } })
         await save(workspace, session)
         return result({ message: 'Label added: "' + name + '"' })
       }
@@ -982,16 +1006,16 @@ export function apply(ctx) {
           for (const card of board.cards) {
             if (card.label === name) {
               card.label = newName
-              record(board, { cardId: card.id, type: 'card_label_changed', source: actor, field: 'label', from: name, to: newName, meta: { title: card.title } })
+              rec({ cardId: card.id, type: 'card_label_changed', source: actor, field: 'label', from: name, to: newName, meta: { title: card.title } })
             }
           }
-          record(board, { cardId: null, type: 'label_renamed', source: actor, field: 'name', from: name, to: newName, meta: { label: newName } })
+          rec({ cardId: null, type: 'label_renamed', source: actor, field: 'name', from: name, to: newName, meta: { label: newName } })
         }
         if (typeof a.color === 'string') {
           const beforeColor = label.color
           label.color = normColor(a.color) || label.color
           if (label.color !== beforeColor) {
-            record(board, { cardId: null, type: 'label_color_changed', source: actor, field: 'color', from: beforeColor, to: label.color, meta: { label: label.name } })
+            rec({ cardId: null, type: 'label_color_changed', source: actor, field: 'color', from: beforeColor, to: label.color, meta: { label: label.name } })
           }
         }
         await save(workspace, session)
@@ -1006,10 +1030,10 @@ export function apply(ctx) {
         for (const card of board.cards) {
           if (card.label === name) {
             card.label = undefined
-            record(board, { cardId: card.id, type: 'card_label_changed', source: actor, field: 'label', from: name, to: null, meta: { title: card.title } })
+            rec({ cardId: card.id, type: 'card_label_changed', source: actor, field: 'label', from: name, to: null, meta: { title: card.title } })
           }
         }
-        record(board, { cardId: null, type: 'label_deleted', source: actor, meta: { label: name } })
+        rec({ cardId: null, type: 'label_deleted', source: actor, meta: { label: name } })
         await save(workspace, session)
         return result({ message: 'Label deleted' })
       }
@@ -1019,14 +1043,14 @@ export function apply(ctx) {
     }
   }
 
-  const dispatch = (workspace, method, args, source, session?) => {
+  const dispatch = (workspace, method, args, source, session?, identity?) => {
     const key = workspaceKey(workspace)
     const previous = workspaceQueues.get(key) || Promise.resolve()
     const run = previous.catch(() => {}).then(async () => {
       const board = await boardOf(workspace, session)
       const snapshot = READ_METHODS.has(method) ? null : JSON.parse(JSON.stringify(board))
       try {
-        return await dispatchUnlocked(workspace, method, args, source, session)
+        return await dispatchUnlocked(workspace, method, args, source, session, identity)
       } catch (err) {
         if (snapshot) boards.set(key, snapshot)
         throw err
@@ -1054,14 +1078,14 @@ export function apply(ctx) {
     if (!card) throw new Error('Card not found: ' + str(id, ''))
     return card
   }
-  const storeImage = async (workspace, id, data, mediaType, source, session?) => {
+  const storeImage = async (workspace, id, data, mediaType, source, session?, identity?) => {
     const limits = requireImages()
     await checkImageTarget(workspace, id, session)
     if (!limits.mediaTypes.includes(mediaType)) throw new Error('Only PNG, JPEG and WebP images are supported')
     if (!data.byteLength || data.byteLength > limits.maxImageBytes) throw new Error('Image exceeds the allowed byte limit or is empty')
     // The DSH store fully decodes and validates bytes before publishing an image reference.
     const image = await getAttachments().saveImage({ data, mediaType })
-    return dispatch(workspace, '_addImage', { id, image }, source, session)
+    return dispatch(workspace, '_addImage', { id, image }, source, session, identity)
   }
   const importImage = async (workspace, args, exec) => {
     const session = exec?.agent?.session
@@ -1120,6 +1144,24 @@ export function apply(ctx) {
   }
   const emptyBoardSummary = { completedColumnId: null, columns: [], labels: [], cards: [] }
 
+  /** Reads the concrete model identity of the agent tool call, so activity and comments can name it. */
+  const agentIdentity = (exec) => {
+    try {
+      const current = exec && exec.agent && exec.agent.model && exec.agent.model.current
+      const selection = current ? exec.agent.model.current() : null
+      if (!selection || typeof selection.model !== 'string' || !selection.model) return null
+      const identity = {
+        kind: 'agent',
+        provider: selection.provider,
+        model: selection.model,
+        ...(typeof selection.reasoningEffort === 'string' && selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}),
+      }
+      return identity
+    } catch {
+      return null
+    }
+  }
+
   const runTool = async (method, args, exec) => {
     const workspace = await workspaceOfExec(exec)
     if (!workspace) {
@@ -1132,7 +1174,7 @@ export function apply(ctx) {
     }
     const session = exec && exec.agent && exec.agent.session
     try {
-      const r = await dispatch(workspace, method, args, 'agent', session)
+      const r = await dispatch(workspace, method, args, 'agent', session, agentIdentity(exec))
       return {
         ok: !r.error,
         ...(r.cardId ? { cardId: r.cardId } : {}),
@@ -1503,7 +1545,7 @@ export function apply(ctx) {
             if (Array.isArray(c.comments) && c.comments.length > 0) {
               lines.push('Comments:')
               for (const comment of c.comments) {
-                lines.push('  - [' + comment.createdAt + '] ' + comment.source + ': ' + comment.content)
+                lines.push('  - [' + comment.createdAt + '] ' + (comment.actor && comment.actor.model ? comment.actor.model : comment.source) + ': ' + comment.content)
               }
             }
           }

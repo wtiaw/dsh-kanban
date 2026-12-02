@@ -14,7 +14,7 @@ import {
 import { Textarea } from "@/components/ui/textarea"
 import { PRIORITY_OPTIONS, PRIORITY_META } from "@/lib/constants"
 import { localDate } from "@/lib/due-date"
-import { formatTime } from "@/lib/activity"
+import { formatTime, actorModel, actorTitle } from "@/lib/activity"
 import { parseBlockedByFromNote, updateNoteBlockedBy, type DependencyGraph } from "@/lib/dependencies"
 import { useT } from "@/lib/i18n"
 import type { Activity, Card, Comment, ImageLimits, ImageRef, Label as LabelType, Priority } from "@/lib/types"
@@ -415,8 +415,11 @@ export function CardDialog({ workspaceId = "default", imageLimits = null, images
                       return (
                         <li key={item.id} className="kanban-comment-item">
                           <div className="kanban-comment-meta">
-                            <span className={`kanban-activity-actor ${isAgent ? "is-agent" : "is-human"}`}>
-                              {isAgent ? t("actorAgent") : t("actorHuman")}
+                            <span
+                              className={`kanban-activity-actor ${isAgent ? "is-agent" : "is-human"}`}
+                              title={actorTitle(item.actor)}
+                            >
+                              {actorModel(item.actor) || (isAgent ? t("actorAgent") : t("actorHuman"))}
                             </span>
                             <time className="kanban-activity-time kanban-tabular" dateTime={item.createdAt}>
                               {formatTime(item.createdAt)}

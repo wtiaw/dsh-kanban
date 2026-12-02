@@ -34,6 +34,14 @@ note:        raw Markdown (<= 2000 chars) containing:
 - **Batch dispatch + RC card**: break down the task graph in one planning pass, then let the planner exit. Create a sibling **RC / Acceptance Package** card (label `需人工` / `needs-human`, `blockedBy` the relevant feature cards) aggregating scattered `[human]` checks into one runnable build with screenshots and reproduction steps. Deliver runnable/viewable artifacts to humans, not raw diffs or logs.
 - **Columns**: recommended `Todo -> In Progress -> 待人工 (or Review) -> Done`, plus a `需人工` / `needs-human` label. Avoid permanent "Blocked / Pending Ruling" queues.
 
+## Attribution: Sign as the Concrete Model
+
+The plugin records `actor: { kind, provider, model, reasoningEffort? }` on every activity and comment, and `createdByActor` on every card, taken from the calling agent's runtime (`exec.agent.model.current()`). The board UI shows that model name instead of a generic `Agent` label, so the human can tell which model moved or edited what.
+
+- Never write `我` / `I` / `Agent` as the author of board text. Sign with the exact model id you run as, for example `[gpt-6.1-sol]` or `[deepseek-v4]`.
+- Do not invent a model id. If your runtime does not expose one, use the agent name you were dispatched with and say it is the agent name.
+- Old activities and comments written before this field existed keep the generic `你` / `Agent` label; leave them alone rather than rewriting history.
+
 ## Writing to the Board: Use Tool Interfaces, Never Edit `.dsh-kanban.json`
 
 `@wtiaw/dsh-kanban` (and `@alpacachen/dsh-kanban`) registers 19 `kanban_*` tools on the DSH Host (`ctx.tools.register`) backed by an in-memory board cache and atomic `.dsh-kanban.json` persistence (schema v6).

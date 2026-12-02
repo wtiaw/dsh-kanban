@@ -1,5 +1,5 @@
 import { PRIORITY_META } from "./constants"
-import type { Activity, Priority } from "./types"
+import type { Activity, ActorRef, Priority } from "./types"
 
 /** Replace {key} placeholders in an i18n template. */
 const fill = (template: string, vars: Record<string, string>): string =>
@@ -79,4 +79,18 @@ export function formatTime(iso: string): string {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return iso
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+/** Concrete model name recorded on an activity or comment, when the server knows one. */
+export function actorModel(actor: ActorRef | undefined): string | undefined {
+  return actor && typeof actor.model === "string" && actor.model ? actor.model : undefined
+}
+
+/** Full identity for the tooltip: provider and reasoning effort when both are known. */
+export function actorTitle(actor: ActorRef | undefined): string | undefined {
+  if (!actor) return undefined
+  const parts = [actor.provider, actor.model, actor.reasoningEffort].filter(
+    (part): part is string => typeof part === "string" && part.length > 0,
+  )
+  return parts.length > 0 ? parts.join(" · ") : undefined
 }

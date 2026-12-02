@@ -2,6 +2,14 @@ export type Priority = "high" | "medium" | "low"
 
 export type ActivitySource = "human" | "agent"
 
+/** Who acted: a browser user, or the concrete agent model that called the tool. */
+export interface ActorRef {
+  kind: ActivitySource
+  provider?: string
+  model?: string
+  reasoningEffort?: string
+}
+
 export type ActivityType =
   | "card_created"
   | "card_moved"
@@ -29,6 +37,7 @@ export interface Activity {
   cardId: string | null
   type: ActivityType
   source: ActivitySource
+  actor?: ActorRef
   field?: string
   from?: string | null
   to?: string | null
@@ -56,6 +65,7 @@ export interface Comment {
   id: string
   content: string
   source: ActivitySource
+  actor?: ActorRef
   createdAt: string
 }
 
@@ -84,6 +94,7 @@ export interface Card {
   completedAt: string | null
   createdAt: string | null
   createdBy: ActivitySource | null
+  createdByActor?: ActorRef
   comments: Comment[]
   images: ImageRef[]
 }

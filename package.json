@@ -1,6 +1,6 @@
 {
   "name": "@wtiaw/dsh-kanban",
-  "version": "1.14.0",
+  "version": "1.15.0",
   "description": "Enhanced standalone fork of dsh-kanban for DeepSeek Harness: Kanban + Dependency Graph, AI-run Workflows, built-in agent usage guidance, /kanban-dispatch protocol, and bundled ACP skill.",
   "type": "module",
   "engines": {

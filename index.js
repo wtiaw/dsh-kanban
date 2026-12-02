@@ -18,6 +18,7 @@ var KANBAN_USAGE_SECTION = [
   "- Call `kanban_get` before creating cards to inspect existing lists, labels, and cards. `kanban_get` omits `note`; always call `kanban_get_card` before editing an existing card because `kanban_update_card.note` replaces the whole description.",
   "- `note` is raw Markdown (max 2000 chars including syntax and newlines). Express task prerequisites in `note` with ``blockedBy `k12`, `k14` `` \u2014 the UI parses this automatically to render card badges, chain highlighting, and the interactive Dependency Graph.",
   '- Attach verification screenshots via `kanban_add_image` with `source: { kind: "workspace_file", path: "..." }` (never base64 or URLs).',
+  '- The board attributes every activity, comment, and card creator to the calling agent model (`provider` / `model`). Never sign board text as "\u6211" / "Agent"; when you name yourself in a note or handoff, use the exact model id from your host (for example `gpt-6.1-sol`).',
   "- For multi-agent batch card planning with objective `[auto]` vs. subjective `[human]` verification splits and RC acceptance packaging, follow the `/kanban-dispatch` protocol when the user invokes `/kanban-dispatch` or explicitly requests that workflow."
 ].join("\n");
 var KANBAN_DISPATCH_PROTOCOL = [
@@ -171,6 +172,12 @@ var imageType = (bytes) => {
   if (bytes.length >= 12 && Buffer.from(bytes.subarray(0, 4)).toString() === "RIFF" && Buffer.from(bytes.subarray(8, 12)).toString() === "WEBP") return "image/webp";
   throw new Error("Only PNG, JPEG and WebP images are supported");
 };
+function validActorRef(value) {
+  if (!isObj(value) || value.kind !== "human" && value.kind !== "agent") return false;
+  return [value.provider, value.model, value.reasoningEffort].every(
+    (part) => part == null || typeof part === "string" && part.length > 0 && part.length <= 120
+  );
+}
 var isObj = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var strField = (v, fb) => typeof v === "string" && v ? v : fb;
 var normColor = (v) => typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v) ? v.toLowerCase() : "#94a3b8";
@@ -325,9 +332,14 @@ function validateBoard(data) {
       if (c.completedAt !== null && (typeof c.completedAt !== "string" || !Number.isFinite(Date.parse(c.completedAt)) || new Date(c.completedAt).toISOString() !== c.completedAt)) errors.push("card has invalid completion time: " + c.id);
       if (c.completedAt !== null && c.columnId !== data.completedColumnId) errors.push("incomplete card has a completion time: " + c.id);
       if (c.priority != null && !["high", "medium", "low"].includes(c.priority)) errors.push("card has invalid priority: " + c.id);
+      if (c.createdByActor != null && !validActorRef(c.createdByActor)) errors.push("card has an invalid creator identity: " + c.id);
       for (const comment of c.comments) {
         if (!isObj(comment) || typeof comment.id !== "string" || !comment.id || typeof comment.content !== "string" || !comment.content.trim() || comment.content.length > 2e3 || !["human", "agent"].includes(comment.source) || typeof comment.createdAt !== "string" || !comment.createdAt) {
           errors.push("card comments contain an invalid entry: " + c.id);
+          break;
+        }
+        if (comment.actor != null && !validActorRef(comment.actor)) {
+          errors.push("card comments contain an invalid actor identity: " + c.id);
           break;
         }
         if (commentIds.has(comment.id)) {
@@ -343,6 +355,10 @@ function validateBoard(data) {
     for (const a of data.activities) {
       if (!isObj(a) || typeof a.id !== "string" || !a.id || typeof a.ts !== "string" || typeof a.type !== "string" || !["human", "agent"].includes(a.source)) {
         errors.push("activities contain an invalid entry");
+        break;
+      }
+      if (a.actor != null && !validActorRef(a.actor)) {
+        errors.push("activities contain an invalid actor identity");
         break;
       }
     }
@@ -624,6 +640,7 @@ function apply(ctx) {
     labels: b.labels.map((l) => ({ name: l.name, color: l.color })),
     cards: b.cards.map((c) => ({
       id: c.id,
+      ...isObj(c.createdByActor) ? { createdByActor: c.createdByActor } : {},
       columnId: c.columnId,
       title: c.title,
       note: c.note ?? "",
@@ -638,6 +655,7 @@ function apply(ctx) {
         id: comment.id,
         content: comment.content,
         source: comment.source,
+        ...isObj(comment.actor) ? { actor: comment.actor } : {},
         createdAt: comment.createdAt
       })) : []
     })),
@@ -663,11 +681,12 @@ function apply(ctx) {
       imageCount: c.images.length
     }))
   });
-  const record = (board, ev) => {
+  const record = (board, ev, actorRef) => {
     if (!Array.isArray(board.activities)) board.activities = [];
     board.activities.push({
       id: nextId("e"),
       ts: (/* @__PURE__ */ new Date()).toISOString(),
+      ...ev && ev.actor == null && actorRef ? { actor: actorRef } : {},
       ...ev
     });
     if (board.activities.length > ACTIVITY_LIMIT) {
@@ -675,10 +694,12 @@ function apply(ctx) {
     }
   };
   const READ_METHODS = /* @__PURE__ */ new Set(["get", "getCard", "_getImage"]);
-  const dispatchUnlocked = async (workspace, method, args, source, session) => {
+  const dispatchUnlocked = async (workspace, method, args, source, session, identity) => {
     const board = await boardOf(workspace, session);
     const a = args || {};
     const actor = source === "agent" ? "agent" : "human";
+    const actorRef = actor === "agent" ? isObj(identity) ? identity : { kind: "agent" } : { kind: "human" };
+    const rec = (ev) => record(board, ev, actorRef);
     const persisted = () => persistedFlag(workspace);
     const result = (extra) => ({ board: cloneBoard(board), persisted: persisted(), imageLimits: imageLimits(), warnings: takeWarnings(board), ...extra });
     if (!READ_METHODS.has(method) && board.readOnlyReason) {
@@ -704,7 +725,7 @@ function apply(ctx) {
         if (card.images.some((image) => image.attachmentId === a.image.attachmentId)) return result({ message: "Image already added" });
         if (card.images.length >= MAX_CARD_IMAGES) return result({ error: "A card can contain at most " + MAX_CARD_IMAGES + " images" });
         card.images.push(imageRef(a.image));
-        record(board, { cardId: card.id, type: "card_image_added", source: actor });
+        rec({ cardId: card.id, type: "card_image_added", source: actor });
         if (!await save(workspace, session)) throw new Error("Image association could not be persisted");
         return result({ message: "Image added" });
       }
@@ -715,7 +736,7 @@ function apply(ctx) {
         const index = card.images.findIndex((image) => image.attachmentId === a.attachmentId);
         if (index < 0) return result({ error: "Image not found on this card" });
         card.images.splice(index, 1);
-        record(board, { cardId: card.id, type: "card_image_removed", source: actor });
+        rec({ cardId: card.id, type: "card_image_removed", source: actor });
         if (!await save(workspace, session)) throw new Error("Image removal could not be persisted");
         return result({ message: "Image removed" });
       }
@@ -740,13 +761,14 @@ function apply(ctx) {
           dueDate: a.dueDate || null,
           createdAt: (/* @__PURE__ */ new Date()).toISOString(),
           createdBy: actor,
+          createdByActor: actorRef,
           comments: [],
           images: [],
           completedAt: null
         };
         card.completedAt = col.id === board.completedColumnId ? card.createdAt : null;
         board.cards.push(card);
-        record(board, {
+        rec({
           cardId: card.id,
           type: "card_created",
           source: actor,
@@ -787,19 +809,19 @@ function apply(ctx) {
             dueDate: card.dueDate
           };
           if (after.title !== before.title) {
-            record(board, { cardId: card.id, type: "card_title_changed", source: actor, field: "title", from: before.title, to: after.title });
+            rec({ cardId: card.id, type: "card_title_changed", source: actor, field: "title", from: before.title, to: after.title });
           }
           if (after.note !== before.note) {
-            record(board, { cardId: card.id, type: "card_note_changed", source: actor, field: "note" });
+            rec({ cardId: card.id, type: "card_note_changed", source: actor, field: "note" });
           }
           if (after.label !== before.label) {
-            record(board, { cardId: card.id, type: "card_label_changed", source: actor, field: "label", from: before.label, to: after.label });
+            rec({ cardId: card.id, type: "card_label_changed", source: actor, field: "label", from: before.label, to: after.label });
           }
           if (after.dueDate !== before.dueDate) {
-            record(board, { cardId: card.id, type: "card_due_date_changed", source: actor, field: "dueDate", from: before.dueDate, to: after.dueDate });
+            rec({ cardId: card.id, type: "card_due_date_changed", source: actor, field: "dueDate", from: before.dueDate, to: after.dueDate });
           }
           if (after.priority !== before.priority) {
-            record(board, { cardId: card.id, type: "card_priority_changed", source: actor, field: "priority", from: before.priority, to: after.priority });
+            rec({ cardId: card.id, type: "card_priority_changed", source: actor, field: "priority", from: before.priority, to: after.priority });
           }
           await save(workspace, session);
         }
@@ -815,10 +837,11 @@ function apply(ctx) {
           id: nextId("m"),
           content,
           source: actor,
+          actor: actorRef,
           createdAt: (/* @__PURE__ */ new Date()).toISOString()
         };
         card.comments.push(comment);
-        record(board, { cardId: card.id, type: "card_comment_added", source: actor, meta: { title: card.title } });
+        rec({ cardId: card.id, type: "card_comment_added", source: actor, meta: { title: card.title } });
         await save(workspace, session);
         return result({ message: "Comment added" });
       }
@@ -827,7 +850,7 @@ function apply(ctx) {
         const card = findCard(board, id);
         if (!card) return result({ error: "Card not found: " + id });
         board.cards = board.cards.filter((c) => c.id !== id);
-        record(board, { cardId: id, type: "card_deleted", source: actor, meta: { title: card.title } });
+        rec({ cardId: id, type: "card_deleted", source: actor, meta: { title: card.title } });
         await save(workspace, session);
         return result({ message: "Card deleted" });
       }
@@ -847,7 +870,7 @@ function apply(ctx) {
         if (anchor) board.cards.splice(board.cards.indexOf(anchor), 0, card);
         else board.cards.push(card);
         if (changedColumn) {
-          record(board, { cardId: card.id, type: "card_moved", source: actor, field: "columnId", from: fromTitle, to: target.title, meta: { title: card.title } });
+          rec({ cardId: card.id, type: "card_moved", source: actor, field: "columnId", from: fromTitle, to: target.title, meta: { title: card.title } });
         }
         await save(workspace, session);
         return result({ message: 'Moved to "' + target.title + '"' });
@@ -855,7 +878,7 @@ function apply(ctx) {
       case "addColumn": {
         const title = clampText(a.title, COLUMN_TITLE_LIMIT, "List title", board) || "New list";
         board.columns.push({ id: nextId("c"), title });
-        record(board, { cardId: null, type: "column_added", source: actor, meta: { column: title } });
+        rec({ cardId: null, type: "column_added", source: actor, meta: { column: title } });
         await save(workspace, session);
         return result({ message: 'List added: "' + title + '"' });
       }
@@ -865,7 +888,7 @@ function apply(ctx) {
           const before = col.title;
           col.title = clampText(a.title, COLUMN_TITLE_LIMIT, "List title", board) || col.title;
           if (col.title !== before) {
-            record(board, { cardId: null, type: "column_renamed", source: actor, field: "title", from: before, to: col.title, meta: { column: col.title } });
+            rec({ cardId: null, type: "column_renamed", source: actor, field: "title", from: before, to: col.title, meta: { column: col.title } });
           }
           await save(workspace, session);
         }
@@ -877,7 +900,7 @@ function apply(ctx) {
         if (previousId !== a.columnId) {
           board.completedColumnId = a.columnId;
           for (const card of board.cards) card.completedAt = null;
-          record(board, { cardId: null, type: "board_completed_column_changed", source: actor, field: "completedColumnId", from: previousId, to: a.columnId, meta: { fromColumn: findColumn(board, previousId)?.title ?? null, toColumn: findColumn(board, a.columnId)?.title ?? null } });
+          rec({ cardId: null, type: "board_completed_column_changed", source: actor, field: "completedColumnId", from: previousId, to: a.columnId, meta: { fromColumn: findColumn(board, previousId)?.title ?? null, toColumn: findColumn(board, a.columnId)?.title ?? null } });
           await save(workspace, session);
         }
         return result({ message: a.columnId === null ? "Completion column cleared" : "Completion column updated" });
@@ -891,17 +914,17 @@ function apply(ctx) {
         board.columns.splice(idx, 1);
         if (board.completedColumnId === id) {
           board.completedColumnId = null;
-          record(board, { cardId: null, type: "board_completed_column_changed", source: actor, field: "completedColumnId", from: id, to: null, meta: { fromColumn: deleted.title, toColumn: null } });
+          rec({ cardId: null, type: "board_completed_column_changed", source: actor, field: "completedColumnId", from: id, to: null, meta: { fromColumn: deleted.title, toColumn: null } });
         }
         const fallback = board.columns[0].id;
         for (const card of board.cards) {
           if (card.columnId === id) {
             card.columnId = fallback;
             card.completedAt = fallback === board.completedColumnId ? (/* @__PURE__ */ new Date()).toISOString() : null;
-            record(board, { cardId: card.id, type: "card_moved", source: actor, field: "columnId", from: deleted.title, to: board.columns[0].title, meta: { title: card.title } });
+            rec({ cardId: card.id, type: "card_moved", source: actor, field: "columnId", from: deleted.title, to: board.columns[0].title, meta: { title: card.title } });
           }
         }
-        record(board, { cardId: null, type: "column_deleted", source: actor, meta: { column: deleted.title } });
+        rec({ cardId: null, type: "column_deleted", source: actor, meta: { column: deleted.title } });
         await save(workspace, session);
         return result({ message: 'List deleted, cards moved to "' + board.columns[0].title + '"' });
       }
@@ -920,7 +943,7 @@ function apply(ctx) {
         if (!name2) return result({ error: "Label name required" });
         if (findLabel(board, name2)) return result({ error: "Label already exists" });
         board.labels.push({ name: name2, color: normColor2(a.color) || "#94a3b8" });
-        record(board, { cardId: null, type: "label_added", source: actor, meta: { label: name2 } });
+        rec({ cardId: null, type: "label_added", source: actor, meta: { label: name2 } });
         await save(workspace, session);
         return result({ message: 'Label added: "' + name2 + '"' });
       }
@@ -935,16 +958,16 @@ function apply(ctx) {
           for (const card of board.cards) {
             if (card.label === name2) {
               card.label = newName;
-              record(board, { cardId: card.id, type: "card_label_changed", source: actor, field: "label", from: name2, to: newName, meta: { title: card.title } });
+              rec({ cardId: card.id, type: "card_label_changed", source: actor, field: "label", from: name2, to: newName, meta: { title: card.title } });
             }
           }
-          record(board, { cardId: null, type: "label_renamed", source: actor, field: "name", from: name2, to: newName, meta: { label: newName } });
+          rec({ cardId: null, type: "label_renamed", source: actor, field: "name", from: name2, to: newName, meta: { label: newName } });
         }
         if (typeof a.color === "string") {
           const beforeColor = label.color;
           label.color = normColor2(a.color) || label.color;
           if (label.color !== beforeColor) {
-            record(board, { cardId: null, type: "label_color_changed", source: actor, field: "color", from: beforeColor, to: label.color, meta: { label: label.name } });
+            rec({ cardId: null, type: "label_color_changed", source: actor, field: "color", from: beforeColor, to: label.color, meta: { label: label.name } });
           }
         }
         await save(workspace, session);
@@ -958,10 +981,10 @@ function apply(ctx) {
         for (const card of board.cards) {
           if (card.label === name2) {
             card.label = void 0;
-            record(board, { cardId: card.id, type: "card_label_changed", source: actor, field: "label", from: name2, to: null, meta: { title: card.title } });
+            rec({ cardId: card.id, type: "card_label_changed", source: actor, field: "label", from: name2, to: null, meta: { title: card.title } });
           }
         }
-        record(board, { cardId: null, type: "label_deleted", source: actor, meta: { label: name2 } });
+        rec({ cardId: null, type: "label_deleted", source: actor, meta: { label: name2 } });
         await save(workspace, session);
         return result({ message: "Label deleted" });
       }
@@ -969,7 +992,7 @@ function apply(ctx) {
         return result({ error: "Unknown kanban method: " + method });
     }
   };
-  const dispatch = (workspace, method, args, source, session) => {
+  const dispatch = (workspace, method, args, source, session, identity) => {
     const key = workspaceKey(workspace);
     const previous = workspaceQueues.get(key) || Promise.resolve();
     const run = previous.catch(() => {
@@ -977,7 +1000,7 @@ function apply(ctx) {
       const board = await boardOf(workspace, session);
       const snapshot = READ_METHODS.has(method) ? null : JSON.parse(JSON.stringify(board));
       try {
-        return await dispatchUnlocked(workspace, method, args, source, session);
+        return await dispatchUnlocked(workspace, method, args, source, session, identity);
       } catch (err) {
         if (snapshot) boards.set(key, snapshot);
         throw err;
@@ -1004,13 +1027,13 @@ function apply(ctx) {
     if (!card) throw new Error("Card not found: " + str(id, ""));
     return card;
   };
-  const storeImage = async (workspace, id, data, mediaType, source, session) => {
+  const storeImage = async (workspace, id, data, mediaType, source, session, identity) => {
     const limits = requireImages();
     await checkImageTarget(workspace, id, session);
     if (!limits.mediaTypes.includes(mediaType)) throw new Error("Only PNG, JPEG and WebP images are supported");
     if (!data.byteLength || data.byteLength > limits.maxImageBytes) throw new Error("Image exceeds the allowed byte limit or is empty");
     const image = await getAttachments().saveImage({ data, mediaType });
-    return dispatch(workspace, "_addImage", { id, image }, source, session);
+    return dispatch(workspace, "_addImage", { id, image }, source, session, identity);
   };
   const importImage = async (workspace, args, exec) => {
     const session = exec?.agent?.session;
@@ -1064,6 +1087,22 @@ function apply(ctx) {
     return registry && typeof registry.get === "function" ? registry.get(id) : void 0;
   };
   const emptyBoardSummary = { completedColumnId: null, columns: [], labels: [], cards: [] };
+  const agentIdentity = (exec) => {
+    try {
+      const current = exec && exec.agent && exec.agent.model && exec.agent.model.current;
+      const selection = current ? exec.agent.model.current() : null;
+      if (!selection || typeof selection.model !== "string" || !selection.model) return null;
+      const identity = {
+        kind: "agent",
+        provider: selection.provider,
+        model: selection.model,
+        ...typeof selection.reasoningEffort === "string" && selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}
+      };
+      return identity;
+    } catch {
+      return null;
+    }
+  };
   const runTool = async (method, args, exec) => {
     const workspace = await workspaceOfExec(exec);
     if (!workspace) {
@@ -1076,7 +1115,7 @@ function apply(ctx) {
     }
     const session = exec && exec.agent && exec.agent.session;
     try {
-      const r = await dispatch(workspace, method, args, "agent", session);
+      const r = await dispatch(workspace, method, args, "agent", session, agentIdentity(exec));
       return {
         ok: !r.error,
         ...r.cardId ? { cardId: r.cardId } : {},
@@ -1424,7 +1463,7 @@ function apply(ctx) {
             if (Array.isArray(c.comments) && c.comments.length > 0) {
               lines.push("Comments:");
               for (const comment of c.comments) {
-                lines.push("  - [" + comment.createdAt + "] " + comment.source + ": " + comment.content);
+                lines.push("  - [" + comment.createdAt + "] " + (comment.actor && comment.actor.model ? comment.actor.model : comment.source) + ": " + comment.content);
               }
             }
           }

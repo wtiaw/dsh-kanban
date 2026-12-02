@@ -43,6 +43,10 @@ node scripts/install-skill.mjs
 pnpm install:skill
 ```
 
+- **Model-level Attribution**
+  - Every activity, comment and card creator records the calling model — `provider`, `model` and `reasoningEffort` read from the agent runtime via `agent.model.current()` — so an entry written by an Agent shows the concrete model (for example `deepseek-flash`) instead of a generic `Agent`, with provider and reasoning effort in the hover title.
+  - Entries made by a person still show the localized "you", and records written before this change keep their original label, so no board migration is needed.
+
 ### Which guidance applies to which agent?
 
 | Where the agent runs | What it gets | How to use it |
@@ -62,7 +66,7 @@ node scripts/install-skill.mjs --target <agent-skills-dir>
 
 ## Get started
 
-Version **1.14.0** requires **DSH 0.2.2-rc.5** and supports desktop and Web. For Workflow, configure an execution model in DSH first.
+Version **1.15.0** requires **DSH 0.2.2-rc.5** and supports desktop and Web. For Workflow, configure an execution model in DSH first.
 
 > Note: Since this fork uses the same Kanban & Workflow slot/tool names as `@alpacachen/dsh-kanban`, disable or remove `@alpacachen/dsh-kanban` before enabling `@wtiaw/dsh-kanban`.
 

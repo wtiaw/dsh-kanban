@@ -924,3 +924,80 @@ describe('image storage failure boundaries', () => {
     expect((await host.call('get_card', { id: cardId })).card.images).toHaveLength(10)
   })
 })
+
+describe("actor attribution", () => {
+  const withModel = (exec, selection) => ({
+    ...exec,
+    agent: { ...exec.agent, model: { current: () => selection } },
+  })
+
+  it("records the calling model on activities, comments and card creators", async () => {
+    const { dir, registered, exec, dispose } = boot()
+    const selection = { provider: "deepseek", model: "gpt-6.1-sol", reasoningEffort: "high" }
+    const modelExec = withModel(exec, selection)
+
+    const added = await tool(registered, "kanban_add_card").execute({ title: "Attributed card" }, modelExec)
+    const id = added.cardId
+    expect(id).toBeTruthy()
+
+    const card = (await tool(registered, "kanban_get_card").execute({ id }, modelExec)).card
+    expect(card.createdByActor).toMatchObject({ kind: "agent", ...selection })
+
+    await tool(registered, "kanban_add_comment").execute({ id, content: "Checked against the spec." }, modelExec)
+    const commented = (await tool(registered, "kanban_get_card").execute({ id }, modelExec)).card
+    expect(commented.comments.at(-1)).toMatchObject({ source: "agent", actor: selection, content: "Checked against the spec." })
+
+    const persisted = JSON.parse(readFileSync(join(dir, ".dsh-kanban.json"), "utf8"))
+    expect(persisted.cards[0].createdByActor).toMatchObject({ kind: "agent", ...selection })
+    expect(persisted.activities.length).toBeGreaterThanOrEqual(2)
+    expect(persisted.activities.every(({ actor }) => actor && actor.model === "gpt-6.1-sol" && actor.provider === "deepseek")).toBe(true)
+
+    await dispose()
+  })
+
+  it("falls back to a plain agent actor when the runtime exposes no model", async () => {
+    const { dir, registered, exec, dispose } = boot()
+    const added = await tool(registered, "kanban_add_card").execute({ title: "Anonymous agent" }, exec)
+    const persisted = JSON.parse(readFileSync(join(dir, ".dsh-kanban.json"), "utf8"))
+    expect(persisted.cards[0].id).toBe(added.cardId)
+    expect(persisted.activities.at(-1)).toMatchObject({ type: "card_created", source: "agent", actor: { kind: "agent" } })
+    await dispose()
+  })
+
+  it("keeps legacy activities and comments without an actor valid", () => {
+    const parsed = parseBoardText(JSON.stringify({
+      schemaVersion: SCHEMA_VERSION,
+      completedColumnId: null,
+      columns: [{ id: "c1", title: "Todo" }],
+      labels: [],
+      cards: [{
+        id: "k1",
+        columnId: "c1",
+        title: "Legacy",
+        dueDate: null,
+        completedAt: null,
+        createdBy: "agent",
+        comments: [{ id: "m1", content: "old", source: "human", createdAt: "2026-01-01T00:00:00.000Z" }],
+        images: [],
+      }],
+      activities: [{ id: "e1", ts: "2026-01-01T00:00:00.000Z", cardId: "k1", type: "card_created", source: "agent" }],
+    }))
+    expect(parsed.ok, JSON.stringify(parsed.warnings)).toBe(true)
+    expect(parsed.data.activities[0].actor).toBeUndefined()
+    expect(parsed.data.cards[0].comments[0].actor).toBeUndefined()
+  })
+
+  it("rejects a malformed actor reference", () => {
+    for (const actor of [{ kind: "robot" }, { kind: "agent", model: "" }, { kind: "agent", model: 42 }, "agent"]) {
+      const parsed = parseBoardText(JSON.stringify({
+        schemaVersion: SCHEMA_VERSION,
+        completedColumnId: null,
+        columns: [{ id: "c1", title: "Todo" }],
+        labels: [],
+        cards: [],
+        activities: [{ id: "e1", ts: "2026-01-01T00:00:00.000Z", cardId: null, type: "card_created", source: "agent", actor }],
+      }))
+      expect(parsed.ok, JSON.stringify(actor)).toBe(false)
+    }
+  })
+})
