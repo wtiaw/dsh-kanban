@@ -52,7 +52,7 @@ const result = await esbuild.build({
       name: 'inline-native-css',
       setup(build) {
         build.onLoad({ filter: /\.css$/ }, (args) => args.path.endsWith(".module.css") ? undefined : ({
-          contents: readFileSync(args.path, 'utf8'),
+          contents: readFileSync(args.path, 'utf8').replace(/\r\n/g, '\n'),
           loader: 'text',
         }))
       },
@@ -66,7 +66,7 @@ if (result.errors.length > 0) {
 }
 
 const app = readFileSync(resolve(root, 'dist/app.cjs'), 'utf8')
-const nativeCss = readFileSync(resolve(root, 'dist/app.css'), 'utf8')
+const nativeCss = readFileSync(resolve(root, 'dist/app.css'), 'utf8').replace(/\r\n/g, '\n')
 const wrapped = [
   'window.__ModuleLoader__.load({',
   `  id: ${JSON.stringify(moduleId)},`,

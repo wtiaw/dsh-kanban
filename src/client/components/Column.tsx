@@ -3,6 +3,7 @@ import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable"
 import { Plus } from "lucide-react"
 import { SortableCard } from "./SortableCard"
 import { Button } from "@/components/ui/button"
+import type { DependencyGraph } from "@/lib/dependencies"
 import { useT } from "@/lib/i18n"
 import type { Card as CardType, Column as ColumnType, Label } from "@/lib/types"
 
@@ -15,11 +16,36 @@ interface ColumnProps {
   completed: boolean
   today: string
   query?: string
+  depGraph?: DependencyGraph | null
+  completedColumnId?: string | null
+  depFocusId?: string | null
+  depPinned?: boolean
+  onDepHover?: (cardId: string | null) => void
+  onDepPin?: (cardId: string) => void
+  onOpenCardById?: (cardId: string) => void
   onAddCard: (column: ColumnType) => void
   onOpenCard: (card: CardType) => void
 }
 
-export function Column({ column, cards, totalCount, filtered, labels, completed, today, query, onAddCard, onOpenCard }: ColumnProps) {
+export function Column({
+  column,
+  cards,
+  totalCount,
+  filtered,
+  labels,
+  completed,
+  today,
+  query,
+  depGraph = null,
+  completedColumnId = null,
+  depFocusId = null,
+  depPinned = false,
+  onDepHover,
+  onDepPin,
+  onOpenCardById,
+  onAddCard,
+  onOpenCard,
+}: ColumnProps) {
   const { setNodeRef, isOver } = useDroppable({ id: column.id, data: { type: "column" } })
   const { active, over } = useDndContext()
   const t = useT()
@@ -48,6 +74,13 @@ export function Column({ column, cards, totalCount, filtered, labels, completed,
               completed={completed}
               today={today}
               query={query}
+              depGraph={depGraph}
+              completedColumnId={completedColumnId}
+              depFocusId={depFocusId}
+              depPinned={depPinned}
+              onDepHover={onDepHover}
+              onDepPin={onDepPin}
+              onOpenCardById={onOpenCardById}
               onOpen={onOpenCard}
             />
           ))}

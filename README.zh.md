@@ -1,19 +1,17 @@
-<h1 align="center">dsh-kanban</h1>
-<p align="center"><strong>面向人的看板，面向 AI 的工作流。</strong><br>在 DeepSeek Harness 中规划、执行与审核工作。</p>
+<h1 align="center">@wtiaw/dsh-kanban</h1>
+<p align="center"><strong>面向人的看板，面向 AI 的工作流，内置依赖图与 Agent 派发协议。</strong><br>基于 <a href="https://github.com/alpacachen/dsh-kanban">alpacachen/dsh-kanban</a> 的独立 DeepSeek Harness 增强插件。</p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/@alpacachen/dsh-kanban"><img src="https://img.shields.io/npm/v/@alpacachen/dsh-kanban?style=flat-square&color=7651c9" alt="npm 版本"></a>
-  <a href="https://github.com/alpacachen/dsh-kanban/actions/workflows/ci.yml"><img src="https://github.com/alpacachen/dsh-kanban/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/wtiaw/dsh-kanban/actions/workflows/ci.yml"><img src="https://github.com/wtiaw/dsh-kanban/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-7651c9?style=flat-square" alt="MIT 许可"></a>
-  <a href="https://awesome-dsh-plugin.com"><img src="https://awesome-dsh-plugin.com/badge.svg" alt="Awesome DSH Plugin"></a>
 </p>
 
 <p align="center">
   <strong>简体中文</strong> · <a href="README.md">English</a><br>
-  <a href="#开始使用">开始使用</a> · <a href="#kanban面向人的看板">Kanban</a> · <a href="#workflow面向-ai-的工作流">Workflow</a> · <a href="#文档导航">文档</a>
+  <a href="#本增强版新增特性">增强特性</a> · <a href="#开始使用">开始使用</a> · <a href="#kanban面向人的看板">Kanban</a> · <a href="#workflow面向-ai-的工作流">Workflow</a> · <a href="#文档导航">文档</a>
 </p>
 
-一个插件，两种工作方式。用 **Kanban** 安排任务、掌握进度、决定下一步；用 **Workflow** 把可重复的步骤交给 AI，查看执行过程，在需要判断的地方参与审核。
+一个插件，两种工作方式。用 **Kanban** 安排任务、追踪卡片依赖、掌握进度并决定下一步；用 **Workflow** 把可重复的步骤交给 AI，查看执行过程，在需要判断的地方参与审核。
 
 两种功能共用侧边栏的 **「看板·工作流」** 入口，在工作区名称右侧切换；插件会记住上次打开的模式和工作区。
 
@@ -21,21 +19,53 @@
 | --- | --- | --- |
 | 从哪里开始 | 一项任务，或对话中拆解出的计划 | 与 Agent 一起设计的可复用流程 |
 | 怎么推进 | 你或 Agent 更新卡片 | 手动或定时创建任务，AI 按阶段执行 |
-| 怎么掌控 | 优先级、截止日期、验收列 | 人工审核、反馈、重试与终止 |
+| 怎么掌控 | 优先级、截止日期、依赖链、验收列 | 人工审核、反馈、重试与终止 |
 | 留下什么 | 描述、截图、评论与活动记录 | 阶段会话、报告与任务独立产物 |
+
+## 本增强版新增特性
+
+基于 [`alpacachen/dsh-kanban`](https://github.com/alpacachen/dsh-kanban) v1.13.1 Fork，以源码级方式集成进独立插件 `@wtiaw/dsh-kanban`（无需对构建产物打补丁）：
+
+- **原生卡片依赖图与链路高亮**
+  - 在任意卡片的 `note` 中写 ``blockedBy `k12`, `k15` ``（同时兼容 `依赖`、`前置`、`depends on` 等写法），即可自动解析上下游依赖。
+  - 卡片顶部自带可点击复制的 ID 标签（如 `k12`）、上下游依赖徽章，以及「固定链路」按钮，一键高亮并筛选完整上下游依赖链。
+  - 在卡片详情弹窗内可直接查看/跳转到关联卡片、移除依赖或下拉新增前置依赖，并自动回写 `note` 中的 `blockedBy` 行。
+  - 工具栏新增 **「依赖图」** 视图，以分层 DAG SVG 展示阻塞关系、已完成边、阻塞统计与「仅看有关联」筛选。
+- **分层内置 Agent 引导（低 Token 占用）**
+  - **常驻精简守则（`dsh-kanban:usage`）**：通过 `ctx.systemPrompt.section` 注入 6 条通用规范——必须走 `kanban_*` 工具（禁止直改 `.dsh-kanban.json`）、`note` 覆盖写入与 2000 字上限、截图走本地路径、``blockedBy `kNN` `` 语法，不干扰普通看板用法。
+  - **按需触发 `/kanban-dispatch` 斜杠命令**：平时 0 Token 占用；输入 `/kanban-dispatch <目标>` 时，在当轮按需注入完整的「强模型拆卡 + `[auto]`/`[human]` 分工 + RC 验收包」投卡协议。
+- **附带外部 ACP Agent Skill 与安装脚本**
+  - 内置 [`skills/dispatching-kanban-cards/SKILL.md`](skills/dispatching-kanban-cards/SKILL.md)，照顾拿不到 DSH `systemPrompt` 和 `kanban_*` 工具的外部 ACP Agent（如 Claude Code、Codex、Antigravity 等），一行命令同步到 `~/.agents/skills/`：
+
+```sh
+node scripts/install-skill.mjs
+# 或使用 pnpm：
+pnpm install:skill
+```
 
 ## 开始使用
 
-**1.13.1** 需要 **DSH 0.2.2-rc.5**，支持桌面端与 Web。使用 Workflow 前，先在 DSH 中配置可用模型。
+**1.14.0** 需要 **DSH 0.2.2-rc.5**，支持桌面端与 Web。使用 Workflow 前，先在 DSH 中配置可用模型。
 
-> 使用 **DSH 0.2.2-rc.3** 时，请安装 `@alpacachen/dsh-kanban@1.13.0`。
+> 注意：本插件与上游 `@alpacachen/dsh-kanban` 使用相同的看板与工作流工具/槽位名，启用 `@wtiaw/dsh-kanban` 前请先停用或移除原版 `@alpacachen/dsh-kanban`。
 
-**桌面端** — 打开「插件」，添加并启用 `@alpacachen/dsh-kanban`。
-
-**Web** — 安装插件后，重启 Web 实例以加载：
+**从 GitHub 源码直接安装（推荐）：**
 
 ```sh
-dsh plugin --profile web add @alpacachen/dsh-kanban
+git clone https://github.com/wtiaw/dsh-kanban.git
+cd dsh-kanban
+dsh plugin --profile desktop add ./
+# Web 端：
+dsh plugin --profile web add ./
+```
+
+**从 npm 安装（发布后）：**
+
+- **桌面端** — 打开「插件」，添加并启用 `@wtiaw/dsh-kanban`。
+- **Web** — 安装插件后，重启 Web 实例以加载：
+
+```sh
+dsh plugin --profile web add @wtiaw/dsh-kanban
 ```
 
 打开侧边栏的 **「看板·工作流」**，选择工作区。在 **Kanban** 中创建第一张卡片，或切到 **Workflow**，点击「对话创建流程」，描述你希望重复执行的工作。
@@ -48,14 +78,15 @@ dsh plugin --profile web add @alpacachen/dsh-kanban
 
 <sub>插件真实界面，使用隔离示例数据。每个工作区有独立看板。</sub>
 
-- **一起规划。** 让 Agent 拆解目标、写验收标准，用 19 个看板工具直接创建卡片。
-- **找到下一件事。** 搜索标题、描述、评论和 ID，组合优先级、标签与截止日期筛选。
+- **一起规划。** 让 Agent 拆解目标、写验收标准，用 19 个看板工具直接创建卡片；需要多 Agent 批量拆卡派发时，直接输入 `/kanban-dispatch <目标>`。
+- **可视化依赖。** 在描述里写 ``blockedBy `k12` `` 或在卡片弹窗里配置前置依赖，切换到 **「依赖图」** 一览全局阻塞链。
+- **找到下一件事。** 搜索标题、描述、评论和 ID，组合优先级、标签、截止日期与固定依赖链筛选。
 - **上下文留在任务里。** Markdown、截图、评论和活动记录，放在同一张卡片中。
 - **带着任务继续聊。** 把卡片文字和已保存的图片带入新会话草稿，检查后再发送。
 
 可以这样告诉 Agent：
 
-> 把手机号登录拆成可验收的任务，先检查已有卡片，避免重复。每张卡写清实现步骤和验收标准，把上线阻塞项标为 P0。
+> `/kanban-dispatch` 把手机号登录拆成可验收的任务，先检查已有卡片，避免重复。每张卡写清 `[auto]`/`[human]` 验收标准、补齐 `blockedBy` 依赖，并把上线阻塞项标为 P0。
 
 [看板使用指南 →](docs/guide.zh.md) · [全部 19 个看板工具 →](docs/guide.zh.md#agent-工具参考)
 
@@ -116,10 +147,11 @@ macOS 上强杀 DSH 后，先前启动的命令可能继续运行。恢复前需
 | 卡片、搜索、图片与对话交接 | [看板指南](docs/guide.zh.md) |
 | 创建、定时触发、审核和优化流程 | [工作流指南](docs/workflow-guide.md) |
 | Agent 如何管理看板 | [看板工具参考](docs/guide.zh.md#agent-工具参考) |
+| 外部 ACP Agent 投卡 Skill | [`skills/dispatching-kanban-cards/SKILL.md`](skills/dispatching-kanban-cards/SKILL.md) |
 | 备份数据 | [看板数据](docs/guide.zh.md#数据与备份) · [工作流数据](docs/workflow-guide.md#数据与备份) |
 | 开发与验证 | [开发检查](docs/testing-images.md) · [工作流验收记录](docs/workflow-validation.md) |
-| 问题与建议 | [GitHub Issues](https://github.com/alpacachen/dsh-kanban/issues) |
+| 问题与建议 | [GitHub Issues](https://github.com/wtiaw/dsh-kanban/issues) |
 
 ---
 
-[MIT](LICENSE) · 为 DeepSeek Harness 构建
+[MIT](LICENSE) · 基于 [`alpacachen/dsh-kanban`](https://github.com/alpacachen/dsh-kanban) 增强 · 为 DeepSeek Harness 构建

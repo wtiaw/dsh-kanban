@@ -1,4 +1,5 @@
 import { matchCardSearch } from './search.ts'
+import { registerKanbanGuidance } from './agent-guidance.ts'
 import type { Activity, Board, Card } from './src/client/lib/types.ts'
 
 /**
@@ -1542,7 +1543,7 @@ export function apply(ctx) {
         properties: {
           title: { type: 'string', description: `Card title (task name, concise and actionable; max ${TITLE_LIMIT} chars)` },
           columnId: { type: 'string', description: 'Target list id; defaults to the first list (Todo)' },
-          note: { type: 'string', description: `Task description as raw Markdown source, not HTML: background, acceptance criteria or breakdown details. Supports headings, lists, tables and fenced code blocks; preserve line breaks. Optional; max ${NOTE_LIMIT} chars including Markdown syntax and newlines. Longer input is truncated with a warning.` },
+          note: { type: 'string', description: `Task description as raw Markdown source, not HTML: background, acceptance criteria, or prerequisites (write blockedBy \`kNN\` to render dependency badges and graph edges). Supports headings, lists, tables and fenced code blocks; preserve line breaks. Optional; max ${NOTE_LIMIT} chars including Markdown syntax and newlines. Longer input is truncated with a warning.` },
           label: { type: 'string', description: `Label name (optional; max ${LABEL_LIMIT} chars): e.g. New Feature, bug, Feedback` },
           priority: { type: 'string', enum: ['high', 'medium', 'low'], description: 'Priority (optional): high=P0 / medium=P1 / low=P2' },
           dueDate: { oneOf: [{ type: 'string' }, { type: 'null' }], description: 'Optional local calendar date in YYYY-MM-DD format, without time or timezone. Resolve relative dates such as Friday using the user local date and confirm the concrete date. Omit to keep unchanged (new cards default to no date); null or empty string clears it. Due today is not overdue until the next local day; completed-column cards are excluded.' },
@@ -1767,8 +1768,10 @@ export function apply(ctx) {
   ]
 
   for (const tool of tools) ctx.tools.register(tool)
+  const disposeGuidance = registerKanbanGuidance(ctx)
 
   return async () => {
+    disposeGuidance()
     boards.clear()
     boardLoads.clear()
     workspaceQueues.clear()

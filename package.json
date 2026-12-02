@@ -1,7 +1,7 @@
 {
-  "name": "@alpacachen/dsh-kanban",
-  "version": "1.13.1",
-  "description": "Human-led Kanban and AI-run workflows for DeepSeek Harness, with native execution, human review and task artifacts.",
+  "name": "@wtiaw/dsh-kanban",
+  "version": "1.14.0",
+  "description": "Enhanced standalone fork of dsh-kanban for DeepSeek Harness: Kanban + Dependency Graph, AI-run Workflows, built-in agent usage guidance, /kanban-dispatch protocol, and bundled ACP skill.",
   "type": "module",
   "engines": {
     "dsh": "0.2.2-rc.5"
@@ -35,10 +35,13 @@
     "docs/guide.zh.md",
     "docs/readme/board-*.png",
     "docs/readme/*.svg",
+    "scripts/install-skill.mjs",
+    "skills/dispatching-kanban-cards/SKILL.md",
     "LICENSE"
   ],
   "scripts": {
     "build": "node build.mjs",
+    "install:skill": "node scripts/install-skill.mjs",
     "check:client-bundle": "node scripts/check-client-bundle.mjs",
     "check:package": "node scripts/check-package-contents.mjs",
     "check:schema": "node scripts/check-schema.mjs",
@@ -101,17 +104,18 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/alpacachen/dsh-kanban.git"
+    "url": "git+https://github.com/wtiaw/dsh-kanban.git"
   },
-  "homepage": "https://github.com/alpacachen/dsh-kanban",
+  "homepage": "https://github.com/wtiaw/dsh-kanban",
   "bugs": {
-    "url": "https://github.com/alpacachen/dsh-kanban/issues"
+    "url": "https://github.com/wtiaw/dsh-kanban/issues"
   },
   "keywords": [
     "deepseek-harness",
     "dsh",
     "dsh-plugin",
     "kanban",
+    "dependency-graph",
     "plugin",
     "workflow",
     "ai-agent",

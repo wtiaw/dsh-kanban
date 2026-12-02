@@ -10,5 +10,5 @@
     "noImplicitAny": false,
     "useUnknownInCatchVariables": false
   },
-  "include": ["index.ts", "search.ts", "workflow/*.ts"]
+  "include": ["index.ts", "agent-guidance.ts", "search.ts", "workflow/*.ts"]
 }

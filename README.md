@@ -1,19 +1,17 @@
-<h1 align="center">dsh-kanban</h1>
-<p align="center"><strong>A board for people. Workflows for AI.</strong><br>Plan, run and review work inside DeepSeek Harness.</p>
+<h1 align="center">@wtiaw/dsh-kanban</h1>
+<p align="center"><strong>A board for people. Workflows for AI. Dependency graphs & agent dispatch built in.</strong><br>Standalone enhanced fork of <a href="https://github.com/alpacachen/dsh-kanban">alpacachen/dsh-kanban</a> for DeepSeek Harness.</p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/@alpacachen/dsh-kanban"><img src="https://img.shields.io/npm/v/@alpacachen/dsh-kanban?style=flat-square&color=7651c9" alt="npm version"></a>
-  <a href="https://github.com/alpacachen/dsh-kanban/actions/workflows/ci.yml"><img src="https://github.com/alpacachen/dsh-kanban/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/wtiaw/dsh-kanban/actions/workflows/ci.yml"><img src="https://github.com/wtiaw/dsh-kanban/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-7651c9?style=flat-square" alt="MIT license"></a>
-  <a href="https://awesome-dsh-plugin.com"><img src="https://awesome-dsh-plugin.com/badge.svg" alt="Awesome DSH Plugin"></a>
 </p>
 
 <p align="center">
   <a href="README.zh.md">简体中文</a> · <strong>English</strong><br>
-  <a href="#get-started">Get started</a> · <a href="#kanban--work-you-lead">Kanban</a> · <a href="#workflow--work-ai-runs">Workflow</a> · <a href="#documentation">Documentation</a>
+  <a href="#enhancements-in-this-fork">Enhancements</a> · <a href="#get-started">Get started</a> · <a href="#kanban--work-you-lead">Kanban</a> · <a href="#workflow--work-ai-runs">Workflow</a> · <a href="#documentation">Documentation</a>
 </p>
 
-One plugin, two ways to work. Use **Kanban** to organize tasks and decide what happens next. Use **Workflow** to give AI a repeatable sequence, follow its execution, and step in at review points.
+One plugin, two ways to work. Use **Kanban** to organize tasks, track card dependencies, and decide what happens next. Use **Workflow** to give AI a repeatable sequence, follow its execution, and step in at review points.
 
 Both live under **Kanban · Workflow** in the sidebar. Switch modes beside the workspace name; the plugin remembers your last mode and workspace.
 
@@ -21,21 +19,53 @@ Both live under **Kanban · Workflow** in the sidebar. Switch modes beside the w
 | --- | --- | --- |
 | Start with | A task or a plan from a conversation | A reusable process designed with your Agent |
 | Move forward | You or your Agent update cards | Create tasks manually or on a schedule. AI runs the stages in order. |
-| Keep control | Priorities, deadlines and review columns | Human approval, feedback, retry and stop |
+| Keep control | Priorities, deadlines, dependencies and review columns | Human approval, feedback, retry and stop |
 | Keep the context | Descriptions, screenshots, comments and activity | Stage conversations, reports and task-specific files |
+
+## Enhancements in this fork
+
+Built on top of [`alpacachen/dsh-kanban`](https://github.com/alpacachen/dsh-kanban) v1.13.1 as a standalone DSH plugin (`@wtiaw/dsh-kanban`) with no runtime monkey-patching:
+
+- **Native Dependency Graph & Chain Highlighting**
+  - Declare prerequisites in any card's `note` using ``blockedBy `k12`, `k15` `` (also recognizes `依赖`, `前置`, `depends on`, etc.).
+  - Every card displays a clickable ID badge (click to copy `kNN`), upstream/downstream dependency chips, and a chain-pin toggle to highlight and filter the full ancestor/descendant chain.
+  - Edit `Blocked By` / `Blocks` directly inside the card details dialog (auto-syncs the `blockedBy` line in `note` with one-click card navigation).
+  - Switch to the **Deps** view in the Kanban toolbar for an interactive layered DAG SVG showing unresolved blockers, done edges, and linked-only filtering.
+- **Layered Built-in Agent Guidance (Low Token Overhead)**
+  - **Always-on guardrails (`dsh-kanban:usage`)**: injects a concise 6-bullet operational contract into DSH's system prompt so agents always use `kanban_*` tools (never edit `.dsh-kanban.json` directly), respect the 2000-char `note` overwrite limit, attach workspace images cleanly, and use ``blockedBy `kNN` `` syntax.
+  - **On-demand `/kanban-dispatch` slash command**: zero prompt token overhead during normal chats; when you run `/kanban-dispatch <goal>`, DSH injects the full strong-planner / fast-executor card dispatching & `[auto]`/`[human]` acceptance protocol for that turn.
+- **Bundled Skill for External ACP Agents**
+  - Includes [`skills/dispatching-kanban-cards/SKILL.md`](skills/dispatching-kanban-cards/SKILL.md) and an installer script for external ACP agents (Claude Code, Codex, Antigravity, etc.) that do not receive DSH's internal `systemPrompt` or `kanban_*` tools:
+
+```sh
+node scripts/install-skill.mjs
+# or via pnpm:
+pnpm install:skill
+```
 
 ## Get started
 
-Version **1.13.1** requires **DSH 0.2.2-rc.5** and supports desktop and Web. For Workflow, configure an execution model in DSH first.
+Version **1.14.0** requires **DSH 0.2.2-rc.5** and supports desktop and Web. For Workflow, configure an execution model in DSH first.
 
-> For **DSH 0.2.2-rc.3**, install `@alpacachen/dsh-kanban@1.13.0`.
+> Note: Since this fork uses the same Kanban & Workflow slot/tool names as `@alpacachen/dsh-kanban`, disable or remove `@alpacachen/dsh-kanban` before enabling `@wtiaw/dsh-kanban`.
 
-**Desktop** — Open **Plugins**, add `@alpacachen/dsh-kanban`, and enable it.
-
-**Web** — Install the plugin, then restart your Web instance to load it:
+**From GitHub (recommended before npm publish):**
 
 ```sh
-dsh plugin --profile web add @alpacachen/dsh-kanban
+git clone https://github.com/wtiaw/dsh-kanban.git
+cd dsh-kanban
+dsh plugin --profile desktop add ./
+# or for Web:
+dsh plugin --profile web add ./
+```
+
+**From npm (if published as `@wtiaw/dsh-kanban`):**
+
+- **Desktop** — Open **Plugins**, add `@wtiaw/dsh-kanban`, and enable it.
+- **Web** — Install the plugin, then restart your Web instance to load it:
+
+```sh
+dsh plugin --profile web add @wtiaw/dsh-kanban
 ```
 
 Open **Kanban · Workflow** in the sidebar and choose a workspace. Stay in **Kanban** to create your first card, or switch to **Workflow**, choose **Create in chat**, and describe a process.
@@ -48,14 +78,15 @@ Turn plans into visible tasks. Move cards yourself, ask your Agent to keep them 
 
 <sub>Actual plugin UI with isolated example data. Each workspace has its own board.</sub>
 
-- **Plan together.** Ask your Agent to break down a goal, write acceptance criteria and create cards with 19 built-in board tools.
-- **Find the next task.** Search titles, descriptions, comments and IDs; combine priorities, labels and due-date filters.
+- **Plan together.** Ask your Agent to break down a goal, write acceptance criteria and create cards with 19 built-in board tools (or invoke `/kanban-dispatch <goal>` for structured multi-agent card dispatching).
+- **Track dependencies.** Write ``blockedBy `k12` `` in a card note or pick prerequisites in the card dialog; inspect the full DAG in the **Deps** view.
+- **Find the next task.** Search titles, descriptions, comments and IDs; combine priorities, labels, due-date filters, and pinned dependency chains.
 - **Keep evidence close.** Add Markdown, screenshots, comments and activity history to a card.
 - **Continue in chat.** Bring a card and its saved images into a new conversation as an editable draft, ready for you to send.
 
 Try asking your Agent:
 
-> Break phone sign-in into testable tasks. Check existing cards first to avoid duplicates. Add implementation steps and acceptance criteria, and mark launch blockers as P0.
+> `/kanban-dispatch` Break phone sign-in into testable tasks. Check existing cards first to avoid duplicates. Add `[auto]`/`[human]` acceptance criteria, wire `blockedBy` dependencies, and mark launch blockers as P0.
 
 [Kanban guide →](docs/guide.md) · [All 19 board tools →](docs/guide.md#agent-tool-reference)
 
@@ -116,10 +147,11 @@ If DSH is forcibly killed, previously launched commands can survive on macOS. Ch
 | Use cards, search, images and chat handoff | [Kanban guide](docs/guide.md) |
 | Create, schedule, review and improve workflows | [Workflow guide](docs/workflow-guide.en.md) |
 | Understand board tools | [Board tool reference](docs/guide.md#agent-tool-reference) |
+| Install external ACP Agent dispatching skill | [`skills/dispatching-kanban-cards/SKILL.md`](skills/dispatching-kanban-cards/SKILL.md) |
 | Back up your data | [Kanban data](docs/guide.md#data-and-backups) · [Workflow data](docs/workflow-guide.en.md#data-and-backups) |
 | Build and validate the plugin | [Development checks](docs/testing-images.md) · [Workflow acceptance record](docs/workflow-validation.md) |
-| Report a problem or suggest a change | [GitHub Issues](https://github.com/alpacachen/dsh-kanban/issues) |
+| Report a problem or suggest a change | [GitHub Issues](https://github.com/wtiaw/dsh-kanban/issues) |
 
 ---
 
-[MIT](LICENSE) · Built for DeepSeek Harness
+[MIT](LICENSE) · Forked from [`alpacachen/dsh-kanban`](https://github.com/alpacachen/dsh-kanban) · Built for DeepSeek Harness

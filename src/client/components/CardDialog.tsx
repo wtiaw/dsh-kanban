@@ -15,6 +15,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { PRIORITY_OPTIONS, PRIORITY_META } from "@/lib/constants"
 import { localDate } from "@/lib/due-date"
 import { formatTime } from "@/lib/activity"
+import { parseBlockedByFromNote, updateNoteBlockedBy, type DependencyGraph } from "@/lib/dependencies"
 import { useT } from "@/lib/i18n"
 import type { Activity, Card, Comment, ImageLimits, ImageRef, Label as LabelType, Priority } from "@/lib/types"
 import { CardImages, type CardImagesHandle } from "./CardImages"
@@ -50,9 +51,13 @@ interface CardDialogProps {
   onAddComment: (cardId: string, content: string) => boolean | void | Promise<boolean | void>
   onDelete?: (card: Card) => boolean | void | Promise<boolean | void>
   onChatWithAgent: (values: CardFormValues) => boolean | void | Promise<boolean | void>
+  allCards?: Card[]
+  depGraph?: DependencyGraph | null
+  completedColumnId?: string | null
+  onSelectCard?: (card: Card) => void
 }
 
-export function CardDialog({ workspaceId = "default", imageLimits = null, images = [], onUploadImage, onRemoveImage, open, error, card, completed, completedAt, labels, comments, activities, onOpenChange, onSave, onAddComment, onDelete, onChatWithAgent }: CardDialogProps) {
+export function CardDialog({ workspaceId = "default", imageLimits = null, images = [], onUploadImage, onRemoveImage, open, error, card, completed, completedAt, labels, comments, activities, onOpenChange, onSave, onAddComment, onDelete, onChatWithAgent, allCards = [], depGraph = null, completedColumnId = null, onSelectCard }: CardDialogProps) {
   const t = useT()
   const formId = useId()
   const dueDateRef = useRef<HTMLInputElement>(null)
@@ -245,6 +250,107 @@ export function CardDialog({ workspaceId = "default", imageLimits = null, images
                 <p id={`${formId}-completed-date-hint`} className="kanban-muted-small">{t("completedDateUnknownHint")}</p>}
             </div>}
           </div>
+          {card && depGraph && (() => {
+            const curUps = parseBlockedByFromNote(values.note, card.id, depGraph.byId, depGraph.byTitle)
+            const curDowns = depGraph.blocksMap.get(card.id) || []
+            const addable = allCards.filter((ac) => ac.id !== card.id && !curUps.includes(ac.id))
+            return (
+              <div className="kanban-detail-deps">
+                <div className="kanban-detail-dep-section">
+                  <div className="kanban-detail-dep-label">
+                    <span>{t("depBlockedByLabel")} ({curUps.length})</span>
+                    {addable.length > 0 && (
+                      <select
+                        className="kanban-detail-dep-select"
+                        value=""
+                        disabled={locked || Boolean(confirm)}
+                        aria-label={t("depAddPrereqAria")}
+                        onChange={(ev) => {
+                          const picked = ev.target.value
+                          if (!picked) return
+                          set({ note: updateNoteBlockedBy(values.note, [...curUps, picked]) })
+                        }}
+                      >
+                        <option value="">{t("depAddPrereq")}</option>
+                        {addable.map((ac) => (
+                          <option key={ac.id} value={ac.id}>{`${ac.id} · ${ac.title}`}</option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                  {curUps.length === 0 ? (
+                    <p className="kanban-muted-small">{t("depNoPrereqs")}</p>
+                  ) : (
+                    <div className="kanban-detail-dep-chips">
+                      {curUps.map((uid) => {
+                        const uc = depGraph.byId.get(uid)
+                        const isDone = Boolean(uc && completedColumnId && uc.columnId === completedColumnId)
+                        return (
+                          <span key={`det-up-${uid}`} className={`kanban-detail-dep-chip ${isDone ? "is-done" : "is-blocked"}`}>
+                            <button
+                              type="button"
+                              className="kanban-detail-dep-link"
+                              title={uc ? uc.title : uid}
+                              onClick={() => {
+                                if (uc && onSelectCard) {
+                                  if (dirty) { setConfirm("discard"); return }
+                                  onSelectCard(uc)
+                                }
+                              }}
+                            >
+                              <span className="kanban-card-id">{isDone ? `✓ ${uid}` : uid}</span>
+                              {uc && <span className="kanban-detail-dep-title">{uc.title}</span>}
+                            </button>
+                            <button
+                              type="button"
+                              className="kanban-detail-dep-remove"
+                              disabled={locked || Boolean(confirm)}
+                              title={t("depRemove")}
+                              onClick={() => set({ note: updateNoteBlockedBy(values.note, curUps.filter((xid) => xid !== uid)) })}
+                            >
+                              ×
+                            </button>
+                          </span>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+                <div className="kanban-detail-dep-section">
+                  <div className="kanban-detail-dep-label">
+                    <span>{t("depBlocksLabel")} ({curDowns.length})</span>
+                  </div>
+                  {curDowns.length === 0 ? (
+                    <p className="kanban-muted-small">{t("depNoDownstream")}</p>
+                  ) : (
+                    <div className="kanban-detail-dep-chips">
+                      {curDowns.map((did) => {
+                        const dc = depGraph.byId.get(did)
+                        return (
+                          <span key={`det-dn-${did}`} className="kanban-detail-dep-chip">
+                            <button
+                              type="button"
+                              className="kanban-detail-dep-link"
+                              title={dc ? dc.title : did}
+                              onClick={() => {
+                                if (dc && onSelectCard) {
+                                  if (dirty) { setConfirm("discard"); return }
+                                  onSelectCard(dc)
+                                }
+                              }}
+                            >
+                              <span className="kanban-card-id">{`→ ${did}`}</span>
+                              {dc && <span className="kanban-detail-dep-title">{dc.title}</span>}
+                            </button>
+                          </span>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )
+          })()}
           <div className="kanban-form-field">
             <div className="kanban-field-label">
               <Label id={`${formId}-note-label`} htmlFor={editingNote ? `${formId}-note` : undefined}>{t("fieldNote")}</Label>

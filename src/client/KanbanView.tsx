@@ -5,10 +5,11 @@ import {
   useSensor, useSensors, type CollisionDetection, type DragEndEvent, type DragOverEvent, type DragStartEvent,
 } from "@dnd-kit/core"
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable"
-import { CalendarDays, Check, Filter, List, MessageSquare, RefreshCw, Settings2, Tag, X } from "lucide-react"
+import { CalendarDays, Check, Filter, GitBranch, List, MessageSquare, RefreshCw, Settings2, Tag, X } from "lucide-react"
 import { CardDialog, type CardFormValues } from "./components/CardDialog"
 import { Column } from "./components/Column"
 import { ColumnDialog } from "./components/ColumnDialog"
+import { DependencyGraphView } from "./components/DependencyGraphView"
 import { LabelDialog } from "./components/LabelDialog"
 import { KanbanCard } from "./components/SortableCard"
 import { SearchToolbar } from "./components/ui/search-toolbar"
@@ -22,6 +23,7 @@ import { matchesDueDate, useLocalDate, type DueDateFilter } from "@/lib/due-date
 import { callKanban, readChatImages, uploadImage } from "@/lib/api"
 import { cardToChatText, type ChatDraft } from "@/lib/chat-bridge"
 import { PRIORITY_META, PRIORITY_OPTIONS } from "@/lib/constants"
+import { buildDependencyGraph } from "@/lib/dependencies"
 import { useT } from "./lib/i18n"
 import type { Board, Card as CardType, ImageLimits, Priority } from "@/lib/types"
 import type { WorkspaceId } from "@deepseek-ai/dsh-api-workspace-controller/client"
@@ -86,6 +88,9 @@ export function KanbanView({ workspaceId, onCreateConversation }: KanbanViewProp
   const [priorityFilter, setPriorityFilter] = useState<Priority | "">("")
   // null means all labels; an empty string means unlabeled cards.
   const [labelFilter, setLabelFilter] = useState<string | null>(null)
+  const [showDepGraph, setShowDepGraph] = useState(false)
+  const [depFocusId, setDepFocusId] = useState<string | null>(null)
+  const [depPinned, setDepPinned] = useState(false)
 
   const boardRef = useRef<Board | null>(board)
   const dragCardsRef = useRef<CardType[] | null>(null)
@@ -158,6 +163,9 @@ export function KanbanView({ workspaceId, onCreateConversation }: KanbanViewProp
     setLabelFilter(null)
     setPriorityFilter("")
     setDueDateFilter("")
+    setShowDepGraph(false)
+    setDepFocusId(null)
+    setDepPinned(false)
     setDialog(null)
     setActiveCard(null)
     setError("")
@@ -372,6 +380,29 @@ export function KanbanView({ workspaceId, onCreateConversation }: KanbanViewProp
     )
   }
 
+  const depGraph = buildDependencyGraph(board.cards, board.completedColumnId)
+  const filteredCards = board.cards.filter(
+    (c) => matchCardSearch(c, query)
+      && (!priorityFilter || c.priority === priorityFilter)
+      && (labelFilter === null || (c.label ?? "") === labelFilter)
+      && (c.id === activeCard?.id || matchesDueDate(c, dueDateFilter, board.completedColumnId, today)),
+  )
+  const openCardById = (cardId: string) => {
+    const target = board.cards.find((c) => c.id === cardId)
+    if (target) {
+      setError("")
+      setDialog({ card: target, columnId: target.columnId })
+    }
+  }
+  const toggleDepPin = (cardId: string) => {
+    if (depPinned && depFocusId === cardId) {
+      setDepPinned(false)
+      setDepFocusId(null)
+    } else {
+      setDepPinned(true)
+      setDepFocusId(cardId)
+    }
+  }
   const dialogCard = board.cards.find((card) => card.id === dialog?.card?.id)
 
   return (
@@ -408,7 +439,7 @@ export function KanbanView({ workspaceId, onCreateConversation }: KanbanViewProp
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem asChild>
-              <a href="https://github.com/alpacachen/dsh-kanban/issues/new/choose" target="_blank" rel="noopener noreferrer">
+              <a href="https://github.com/wtiaw/dsh-kanban/issues/new/choose" target="_blank" rel="noopener noreferrer">
                 <MessageSquare className="kanban-icon" />
                 {t("feedback")}
               </a>
@@ -467,10 +498,27 @@ export function KanbanView({ workspaceId, onCreateConversation }: KanbanViewProp
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
+          <button
+            type="button"
+            className={`kanban-toolbar-graph-btn${showDepGraph ? " is-active" : ""}`}
+            title={t("depGraphToggleTitle")}
+            aria-pressed={showDepGraph}
+            onClick={() => setShowDepGraph((v) => !v)}
+          >
+            <GitBranch className="kanban-icon" aria-hidden="true" />
+            <span>{t("depGraphToggle")}</span>
+          </button>
       </SearchToolbar>
 
-      {(query.trim() || priorityFilter || labelFilter !== null || dueDateFilter) && (
+      {(query.trim() || priorityFilter || labelFilter !== null || dueDateFilter || (depPinned && depFocusId)) && (
         <div className="kanban-filter-summary" aria-label={t("clearFilter")}>
+          {depPinned && depFocusId && (
+            <Button variant="ghost" size="sm" className="kanban-filter-chip"
+              aria-label={`${t("clearFilter")}: ${depFocusId}`}
+              onClick={() => { setDepPinned(false); setDepFocusId(null) }}>
+              {t("depPinnedChip")}{depFocusId}<X className="kanban-tiny-icon" aria-hidden="true" />
+            </Button>
+          )}
           {query.trim() && <span className="kanban-muted-small" role="status">{t("searchResults").replace("{count}", String(board.cards.filter((card) => matchCardSearch(card, query)
             && (!priorityFilter || card.priority === priorityFilter)
             && (labelFilter === null || (card.label ?? "") === labelFilter)
@@ -529,34 +577,46 @@ export function KanbanView({ workspaceId, onCreateConversation }: KanbanViewProp
         onDragCancel={handleDragCancel}
       >
         <div className="kanban-content">
-          {/* Horizontally scrollable board columns. */}
-          <div className="kanban-board-scroll">
-            {board.columns.map((col) => {
-              const cards = board.cards.filter(
-                (c) => c.columnId === col.id
-                  && matchCardSearch(c, query)
-                  && (!priorityFilter || c.priority === priorityFilter)
-                  && (labelFilter === null || (c.label ?? "") === labelFilter)
-                  // Keep the draggable mounted until drop, even when it enters the completed column.
-                  && (c.id === activeCard?.id || matchesDueDate(c, dueDateFilter, board.completedColumnId, today)),
-              )
-              return (
-                <Column
-                  key={col.id}
-                  column={col}
-                  cards={cards}
-                  totalCount={board.cards.filter((card) => card.columnId === col.id).length}
-                  filtered={Boolean(priorityFilter || dueDateFilter || query.trim()) || labelFilter !== null}
-                  completed={col.id === board.completedColumnId}
-                  today={today}
-                  labels={board.labels}
-                  query={query}
-                  onAddCard={(c) => { setError(""); setDialog({ card: null, columnId: c.id }) }}
-                  onOpenCard={(c) => { setError(""); setDialog({ card: c, columnId: c.columnId }) }}
-                />
-              )
-            })}
-          </div>
+          {showDepGraph ? (
+            <DependencyGraphView
+              cards={filteredCards}
+              columns={board.columns}
+              completedColumnId={board.completedColumnId}
+              depGraph={depGraph}
+              focusId={depFocusId}
+              onFocusChange={setDepFocusId}
+              onOpenCard={(c) => { setError(""); setDialog({ card: c, columnId: c.columnId }) }}
+            />
+          ) : (
+            /* Horizontally scrollable board columns. */
+            <div className="kanban-board-scroll">
+              {board.columns.map((col) => {
+                const cards = filteredCards.filter((c) => c.columnId === col.id)
+                return (
+                  <Column
+                    key={col.id}
+                    column={col}
+                    cards={cards}
+                    totalCount={board.cards.filter((card) => card.columnId === col.id).length}
+                    filtered={Boolean(priorityFilter || dueDateFilter || query.trim()) || labelFilter !== null}
+                    completed={col.id === board.completedColumnId}
+                    today={today}
+                    labels={board.labels}
+                    query={query}
+                    depGraph={depGraph}
+                    completedColumnId={board.completedColumnId}
+                    depFocusId={depFocusId}
+                    depPinned={depPinned}
+                    onDepHover={setDepFocusId}
+                    onDepPin={toggleDepPin}
+                    onOpenCardById={openCardById}
+                    onAddCard={(c) => { setError(""); setDialog({ card: null, columnId: c.id }) }}
+                    onOpenCard={(c) => { setError(""); setDialog({ card: c, columnId: c.columnId }) }}
+                  />
+                )
+              })}
+            </div>
+          )}
         </div>
 
         <DragOverlay>
@@ -590,6 +650,10 @@ export function KanbanView({ workspaceId, onCreateConversation }: KanbanViewProp
         onAddComment={(id, content) => act("addComment", { id, content })}
         onDelete={(card) => act("deleteCard", { id: card.id })}
         onChatWithAgent={handleChatWithAgent}
+        allCards={board.cards}
+        depGraph={depGraph}
+        completedColumnId={board.completedColumnId}
+        onSelectCard={(c) => { setError(""); setDialog({ card: c, columnId: c.columnId }) }}
       />
 
       <ColumnDialog

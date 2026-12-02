@@ -7,7 +7,10 @@ import { promisify } from "node:util"
 const execFileAsync = promisify(execFile)
 const npmCache = join(process.cwd(), ".npm-cache")
 await mkdir(npmCache, { recursive: true })
-const { stdout } = await execFileAsync("npm", ["pack", "--dry-run", "--json"], {
+const packCmd = process.platform === "win32"
+  ? ["cmd.exe", ["/d", "/s", "/c", "npm pack --dry-run --json"]]
+  : ["npm", ["pack", "--dry-run", "--json"]]
+const { stdout } = await execFileAsync(packCmd[0], packCmd[1], {
   encoding: "utf8",
   env: { ...process.env, npm_config_cache: npmCache },
 })
@@ -41,6 +44,8 @@ const expected = [
   "docs/readme/workflow-zh-mobile.svg",
   "lib/client.js",
   "package.json",
+  "scripts/install-skill.mjs",
+  "skills/dispatching-kanban-cards/SKILL.md",
 ].sort()
 
 assert.deepEqual(files, expected, "npm package contents changed; update the allowlist deliberately")

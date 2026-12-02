@@ -172,7 +172,7 @@ describe("board deadline controls", () => {
     expect(titles()).toEqual([card.title, "Overdue task", "Unscheduled", "Finished"])
     await user.click(screen.getByRole("button", { name: t("settings") }))
     const feedback = screen.getByRole("menuitem", { name: t("feedback") })
-    expect(feedback.getAttribute("href")).toBe("https://github.com/alpacachen/dsh-kanban/issues/new/choose")
+    expect(feedback.getAttribute("href")).toBe("https://github.com/wtiaw/dsh-kanban/issues/new/choose")
     expect(feedback.getAttribute("target")).toBe("_blank")
     expect(feedback.getAttribute("rel")).toContain("noopener")
   })
